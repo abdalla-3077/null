@@ -104,8 +104,8 @@ const browser = {
     isEditable: boolean;
   }): Promise<void> => ipcRenderer.invoke('browser:show-context-menu', m),
   getDownloads: (): Promise<DownloadItem[]> => ipcRenderer.invoke('browser:downloads'),
-  downloadReveal: (p: string): Promise<void> => ipcRenderer.invoke('browser:download-reveal', p),
-  downloadOpen: (p: string): Promise<void> => ipcRenderer.invoke('browser:download-open', p),
+  downloadReveal: (id: string): Promise<void> => ipcRenderer.invoke('browser:download-reveal', id),
+  downloadOpen: (id: string): Promise<void> => ipcRenderer.invoke('browser:download-open', id),
   downloadPause: (id: string): Promise<void> => ipcRenderer.invoke('browser:download-pause', id),
   downloadResume: (id: string): Promise<void> => ipcRenderer.invoke('browser:download-resume', id),
   downloadCancel: (id: string): Promise<void> => ipcRenderer.invoke('browser:download-cancel', id),

@@ -6,7 +6,6 @@ import {
   dialog,
   ipcMain,
   session,
-  shell,
 } from 'electron';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -48,9 +47,10 @@ import {
   zoomOut,
 } from '../tab-manager';
 import { closeAiPanel, isAiPanelOpen, layoutAiPanel, openAiPanel } from '../ai-panel-manager';
-import { clearPrivacyData } from '../privacy-manager';
+import { clearPrivacyData, setDownloadsClearer } from '../privacy-manager';
 import {
   cancelDownload,
+  clearAllDownloads,
   clearFinishedDownloads,
   finishDownload,
   getDownloadLocation,
@@ -82,7 +82,6 @@ import { setDownloadAttacher } from '../tab-manager';
 import { setAiDownloadAttacher } from '../ai-panel-manager';
 import { attachDownloadHandler } from '../download-manager';
 import { getAllSettings, getSetting, setSetting } from '../settings-store';
-import { writeInternalPages } from '../null-protocol';
 import { fetchSiteImage, fetchSiteResource, inspectTab, setTabDevToolsOpen } from '../site-inspector';
 import { DEVICE_PROFILES, isValidHttpUrl } from '../../shared/config';
 import type { AppSettings, SiteResourceKind } from '../../shared/types';
@@ -103,6 +102,7 @@ export function registerIpc(preloadPath: string): void {
   setAiDownloadAttacher(attachDownloadHandler);
   setTabEventEmitter(broadcast);
   setDownloadEmitter(broadcast);
+  setDownloadsClearer(clearAllDownloads);
   setSessionEmitter(broadcast);
   setPermissionEmitter(broadcast);
   onRelayoutNeeded(() => {
@@ -128,7 +128,6 @@ export function registerIpc(preloadPath: string): void {
     broadcast('settings:changed', getAllSettings());
     if (key === 'theme' || key === 'appearance' || key === 'aiProviders' || key === 'newTabShowAI' || key === 'newTabWallpaper' || key === 'searchEngine' || key === 'widgetCity' || key === 'widgetWeather' || key === 'widgetCrypto') {
       try {
-        writeInternalPages();
         refreshNewTabPages();
       } catch {
         /* ignore */
@@ -283,8 +282,8 @@ export function registerIpc(preloadPath: string): void {
   );
 
   ipcMain.handle('browser:downloads', () => getDownloads());
-  ipcMain.handle('browser:download-reveal', (_e, p: string) => showDownloadInFolder(p));
-  ipcMain.handle('browser:download-open', (_e, p: string) => openDownloadedFile(p));
+  ipcMain.handle('browser:download-reveal', (_e, id: string) => showDownloadInFolder(id));
+  ipcMain.handle('browser:download-open', (_e, id: string) => openDownloadedFile(id));
   ipcMain.handle('browser:download-pause', (_e, id: string) => pauseDownload(id));
   ipcMain.handle('browser:download-resume', (_e, id: string) => resumeDownload(id));
   ipcMain.handle('browser:download-cancel', (_e, id: string) => cancelDownload(id));
@@ -423,8 +422,4 @@ export function registerIpc(preloadPath: string): void {
 let preloadPathRef = '';
 export function setPreloadPath(p: string): void {
   preloadPathRef = p;
-}
-
-export function openLinkExternal(url: string): void {
-  if (/^https?:/.test(url)) void shell.openExternal(url);
 }

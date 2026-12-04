@@ -128,10 +128,10 @@ export function DownloadTray(): React.ReactElement | null {
                     )}
                     {d.state === 'completed' && (
                       <>
-                        <button className="icon-btn" title="Open" aria-label={`Open ${d.filename}`} onClick={() => void b.downloadOpen(d.savePath)}>
+                        <button className="icon-btn" title="Open" aria-label={`Open ${d.filename}`} onClick={() => void b.downloadOpen(d.id)}>
                           <Icon name="external" size={15} />
                         </button>
-                        <button className="icon-btn" title="Show in folder" aria-label={`Show ${d.filename} in folder`} onClick={() => void b.downloadReveal(d.savePath)}>
+                        <button className="icon-btn" title="Show in folder" aria-label={`Show ${d.filename} in folder`} onClick={() => void b.downloadReveal(d.id)}>
                           <Icon name="folder" size={15} />
                         </button>
                       </>

@@ -146,3 +146,8 @@ export function clearHistory(): void {
   history.length = 0;
   historyChanged();
 }
+
+export function clearSessionStore(): void {
+  clearHistory();
+  clearBookmarks();
+}

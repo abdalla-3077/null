@@ -96,29 +96,127 @@ export function resolveInputToUrl(input: string, engineId: SearchEngineId): stri
   return SEARCH_ENGINES[engineId].searchUrl.replace('%s', encodeURIComponent(trimmed));
 }
 
-export function isLocalNetworkInput(value: string): boolean {
-  const host = value.split('/')[0].replace(/:\d+$/, '').toLowerCase();
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.lan') ||
-    host.endsWith('.home')
-  ) {
-    return true;
-  }
-  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
-  if (!m) return false;
-  const a = Number(m[1]);
-  const b = Number(m[2]);
+function isPrivateIpv4Octets(a: number, b: number, c: number, d: number): boolean {
+  if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255) return false;
   return (
     a === 0 ||
     a === 10 ||
     a === 127 ||
-    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 169 && b === 254)
+    (a === 192 && b === 168)
   );
+}
+
+function parseIpv4Octets(ip: string): [number, number, number, number] | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (!m) return null;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  const c = Number(m[3]);
+  const d = Number(m[4]);
+  if (a > 255 || b > 255 || c > 255 || d > 255) return null;
+  return [a, b, c, d];
+}
+
+function parseIpv6Groups(raw: string): number[] | null {
+  const ip = raw.split('%')[0].toLowerCase();
+  if (!ip.includes(':')) return null;
+
+  let working = ip;
+  // Convert trailing embedded IPv4 dotted-quad (e.g. ::ffff:127.0.0.1) into two 16-bit hex groups.
+  const lastColon = working.lastIndexOf(':');
+  const tail = working.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const octets = parseIpv4Octets(tail);
+    if (!octets) return null;
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    working = `${working.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const halves = working.split('::');
+  if (halves.length > 2) return null;
+
+  const parsePart = (part: string): number[] | null => {
+    if (!part) return [];
+    const tokens = part.split(':');
+    const out: number[] = [];
+    for (const tok of tokens) {
+      if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+      out.push(parseInt(tok, 16));
+    }
+    return out;
+  };
+
+  const left = parsePart(halves[0]);
+  if (!left) return null;
+
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+
+  const right = parsePart(halves[1]);
+  if (!right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function isPrivateIpv6(ip: string): boolean {
+  const g = parseIpv6Groups(ip);
+  if (!g) return false;
+  const allZero = g.every((n) => n === 0);
+  if (allZero) return true; // :: (unspecified)
+  const isLoopback = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && g[6] === 0 && g[7] === 1;
+  if (isLoopback) return true; // ::1
+  if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 (ULA)
+  if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 (link-local)
+  // IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96)
+  const isV4Mapped = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && (g[5] === 0xffff || g[5] === 0);
+  const isNat64 = g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0;
+  if (isV4Mapped || isNat64) {
+    return isPrivateIpv4Octets((g[6] >> 8) & 0xff, g[6] & 0xff, (g[7] >> 8) & 0xff, g[7] & 0xff);
+  }
+  return false;
+}
+
+function extractHost(value: string): string {
+  const authority = value.trim().toLowerCase().split(/[/?#]/)[0];
+  if (authority.startsWith('[')) {
+    const end = authority.indexOf(']');
+    if (end > 1) return authority.slice(1, end);
+  }
+  const firstColon = authority.indexOf(':');
+  if (firstColon !== -1 && authority.indexOf(':', firstColon + 1) !== -1) {
+    return authority;
+  }
+  return authority.replace(/:\d+$/, '').replace(/\.+$/, '');
+}
+
+export function isLocalNetworkInput(value: string): boolean {
+  const host = extractHost(value);
+  if (!host) return false;
+  if (
+    host === '0' ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.lan') ||
+    host.endsWith('.home') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const v4 = parseIpv4Octets(host);
+  if (v4) {
+    return isPrivateIpv4Octets(v4[0], v4[1], v4[2], v4[3]);
+  }
+  if (host.includes(':')) {
+    return isPrivateIpv6(host);
+  }
+  return false;
 }
 
 export function isValidHttpUrl(value: string): boolean {
@@ -135,7 +233,6 @@ export function isInsecureHttpUrl(value: string): boolean {
 }
 
 export const NULL_NEWTAB = 'null://newtab';
-export const NULL_NEWTAB_FILE_MARKER = 'NULL_NEWTAB_FILE';
 export const NULL_SETTINGS = 'null://settings';
 export const NULL_ERROR_PREFIX = 'null://error';
 export const GOOGLE_HOME = 'https://www.google.com/';

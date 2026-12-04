@@ -14,8 +14,108 @@ import type {
 
 const MAX_BODY = 200_000;
 const MAX_IMAGE_BYTES = 3_000_000;
+const MAX_REDIRECTS = 5;
 const FETCH_TIMEOUT = 12_000;
 const META_TIMEOUT = 4_000;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+type UrlCheckResult =
+  | { ok: true; url: string; host: string }
+  | { ok: false; error: string; host: string };
+
+function validatePublicHttpUrl(rawUrl: string): UrlCheckResult {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { ok: false, error: 'Invalid URL.', host: '' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Only http(s) URLs are allowed.', host: '' };
+  }
+  if (isLocalNetworkInput(parsed.hostname)) {
+    return { ok: false, error: 'Blocked request to local or private network host.', host: parsed.host };
+  }
+  return { ok: true, url: parsed.toString(), host: parsed.host };
+}
+
+type ValidatedFetchResult =
+  | { ok: true; res: Response; finalUrl: string }
+  | { ok: false; error: string; host: string };
+
+async function fetchWithValidatedRedirects(
+  rawUrl: string,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+): Promise<ValidatedFetchResult> {
+  let current = rawUrl;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const check = validatePublicHttpUrl(current);
+    if (!check.ok) return check;
+    const res = await net.fetch(check.url, {
+      signal,
+      redirect: 'manual',
+      headers,
+    });
+    if (REDIRECT_STATUSES.has(res.status)) {
+      void res.body?.cancel().catch(() => undefined);
+      const location = res.headers.get('location');
+      if (!location) {
+        return { ok: false, error: `Redirect (${res.status}) missing Location header.`, host: '' };
+      }
+      if (hop === MAX_REDIRECTS) {
+        return { ok: false, error: 'Too many redirects.', host: '' };
+      }
+      try {
+        current = new URL(location, check.url).toString();
+      } catch {
+        return { ok: false, error: 'Invalid redirect target.', host: '' };
+      }
+      continue;
+    }
+    return { ok: true, res, finalUrl: check.url };
+  }
+  return { ok: false, error: 'Too many redirects.', host: '' };
+}
+
+async function readBodyCapped(
+  res: Response,
+  maxBytes: number,
+): Promise<{ buffer: Buffer; truncated: boolean; bytes: number }> {
+  const reader = res.body?.getReader();
+  if (!reader) {
+    const raw = Buffer.from(await res.arrayBuffer());
+    if (raw.byteLength > maxBytes) {
+      return { buffer: raw.subarray(0, maxBytes), truncated: true, bytes: maxBytes };
+    }
+    return { buffer: raw, truncated: false, bytes: raw.byteLength };
+  }
+  const chunks: Uint8Array[] = [];
+  let collected = 0;
+  let truncated = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = maxBytes - collected;
+      if (value.byteLength > remaining) {
+        if (remaining > 0) {
+          chunks.push(value.subarray(0, remaining));
+          collected += remaining;
+        }
+        truncated = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      chunks.push(value);
+      collected += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { buffer: Buffer.concat(chunks, collected), truncated, bytes: collected };
+}
 
 function hostOf(url: string): string {
   try {
@@ -289,19 +389,31 @@ async function fetchText(url: string): Promise<FetchOutcome> {
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
   const profile = DEVICE_PROFILES[getSetting('deviceProfile')] ?? DEVICE_PROFILES.linux;
   try {
-    const res = await net.fetch(url, {
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: { 'user-agent': profile.userAgent, accept: 'text/plain, application/xml, */*' },
-    });
-    const text = await res.text();
-    const truncated = text.length > MAX_BODY;
+    const fetched = await fetchWithValidatedRedirects(
+      url,
+      { 'user-agent': profile.userAgent, accept: 'text/plain, application/xml, */*' },
+      controller.signal,
+    );
+    if (!fetched.ok) {
+      return {
+        ok: false,
+        status: 0,
+        contentType: '',
+        bytes: 0,
+        body: '',
+        truncated: false,
+        error: fetched.error,
+      };
+    }
+    const { res } = fetched;
+    const { buffer, truncated, bytes } = await readBodyCapped(res, MAX_BODY);
+    const body = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
     return {
       ok: res.ok,
       status: res.status,
       contentType: res.headers.get('content-type') ?? '',
-      bytes: Buffer.byteLength(text, 'utf8'),
-      body: truncated ? text.slice(0, MAX_BODY) : text,
+      bytes,
+      body,
       truncated,
       error: '',
     };
@@ -327,7 +439,10 @@ function parseSitemaps(body: string, origin: string): string[] {
   let match = re.exec(body);
   while (match) {
     try {
-      out.push(new URL(match[1], origin).toString());
+      const candidate = new URL(match[1], origin).toString();
+      if (validatePublicHttpUrl(candidate).ok) {
+        out.push(candidate);
+      }
     } catch {
       /* ignore malformed entries */
     }
@@ -372,8 +487,12 @@ export async function fetchSiteResource(
   }
 
   if (explicitUrl) {
-    const outcome = await fetchText(explicitUrl);
-    return { kind, url: explicitUrl, ...outcome, sitemapUrls: [explicitUrl], fetchedAt: Date.now() };
+    const check = validatePublicHttpUrl(explicitUrl);
+    if (!check.ok) {
+      return fail(explicitUrl, check.error);
+    }
+    const outcome = await fetchText(check.url);
+    return { kind, url: check.url, ...outcome, sitemapUrls: [check.url], fetchedAt: Date.now() };
   }
 
   if (kind === 'robots') {
@@ -414,18 +533,13 @@ export async function fetchSiteImage(rawUrl: string | null, referer?: string | n
     error,
   });
 
-  if (!/^https?:/i.test(rawUrl)) return fail('Preview is available for http(s) images only.');
-
-  // The URL comes from the page's own metadata, so refuse to probe the local
-  // machine or network: that would let a page scan behind the firewall.
-  let imageHost = '';
-  try {
-    imageHost = new URL(rawUrl).host;
-  } catch {
-    return fail('Invalid image URL.');
-  }
-  if (isLocalNetworkInput(imageHost)) {
-    return fail('Preview is not available for local network images.', '', imageHost);
+  const check = validatePublicHttpUrl(rawUrl);
+  if (!check.ok) {
+    return fail(
+      check.host ? 'Preview is not available for local network images.' : check.error,
+      '',
+      check.host,
+    );
   }
 
   const profile = DEVICE_PROFILES[getSetting('deviceProfile')] ?? DEVICE_PROFILES.linux;
@@ -440,14 +554,33 @@ export async function fetchSiteImage(rawUrl: string | null, referer?: string | n
   if (referer && /^https?:/i.test(referer)) headers.referer = referer;
 
   try {
-    const res = await net.fetch(rawUrl, { signal: controller.signal, redirect: 'follow', headers });
+    const fetched = await fetchWithValidatedRedirects(check.url, headers, controller.signal);
+    if (!fetched.ok) {
+      return fail(
+        fetched.host ? 'Preview is not available for local network images.' : fetched.error,
+        '',
+        fetched.host,
+      );
+    }
+    const { res } = fetched;
     const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim();
-    if (!res.ok) return fail(`HTTP ${res.status}`, contentType);
-    if (!/^image\//i.test(contentType)) return fail(`Not an image (${contentType || 'unknown type'}).`, contentType);
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => undefined);
+      return fail(`HTTP ${res.status}`, contentType);
+    }
+    if (!/^image\//i.test(contentType)) {
+      void res.body?.cancel().catch(() => undefined);
+      return fail(`Not an image (${contentType || 'unknown type'}).`, contentType);
+    }
+    const contentLength = Number(res.headers.get('content-length') ?? '');
+    if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_BYTES) {
+      void res.body?.cancel().catch(() => undefined);
+      return fail(`Image is ${(contentLength / 1_048_576).toFixed(1)} MB — too large to preview.`, contentType);
+    }
 
-    const buffer = Buffer.from(await res.arrayBuffer());
-    if (buffer.byteLength > MAX_IMAGE_BYTES) {
-      return fail(`Image is ${(buffer.byteLength / 1_048_576).toFixed(1)} MB — too large to preview.`, contentType);
+    const { buffer, truncated } = await readBodyCapped(res, MAX_IMAGE_BYTES);
+    if (truncated) {
+      return fail(`Image exceeds ${(MAX_IMAGE_BYTES / 1_048_576).toFixed(1)} MB — too large to preview.`, contentType);
     }
     return {
       url: rawUrl,
