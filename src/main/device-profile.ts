@@ -1,4 +1,4 @@
-import { app, type Session, type WebContentsView } from 'electron';
+import { app, session, type Session, type WebContentsView } from 'electron';
 import { DEVICE_PROFILES } from '../shared/config';
 import { defaultDeviceProfileId, type ClientHintsMeta, type DeviceProfile } from '../shared/types';
 import { getSetting } from './settings-store';
@@ -36,6 +36,7 @@ function replaceHeader(
 function syncClientHintHeaders(
   headers: Record<string, string | string[]>,
   hints: ClientHintsMeta | null,
+  url: string,
 ): void {
   const hintMap: Record<string, string | undefined> = hints
     ? {
@@ -57,6 +58,14 @@ function syncClientHintHeaders(
       delete headers[key];
     }
   }
+
+  // Electron omits low-entropy Sec-CH-UA headers on navigations, OOPIF iframes,
+  // and Worker requests; ensure HTTPS requests send them consistently.
+  if (hints && /^https:\/\//i.test(url)) {
+    replaceHeader(headers, 'Sec-CH-UA', hints.brand);
+    replaceHeader(headers, 'Sec-CH-UA-Mobile', hints.mobile);
+    replaceHeader(headers, 'Sec-CH-UA-Platform', hints.platform);
+  }
 }
 
 function attachSessionHeaderHook(ses: Session): void {
@@ -69,12 +78,28 @@ function attachSessionHeaderHook(ses: Session): void {
       // Align UA and Client Hints across navigations, iframes, and Web/Service Workers
       // so security verifiers do not see Electron/version mismatches.
       replaceHeader(requestHeaders, 'User-Agent', profile.userAgent);
-      syncClientHintHeaders(requestHeaders, profile.clientHints);
+      syncClientHintHeaders(requestHeaders, profile.clientHints, details.url);
       callback({ requestHeaders });
     });
   } catch {
     /* session may not support webRequest */
   }
+}
+
+/**
+ * Configures a partition's Session before creating a WebContentsView so
+ * cross-origin OOPIF iframes and Workers inherit the profile UA from creation.
+ */
+export function prepareDeviceProfileSession(partition: string): Session {
+  const ses = session.fromPartition(partition);
+  const profile = getActiveDeviceProfile();
+  try {
+    ses.setUserAgent(profile.userAgent, ACCEPT_LANGUAGES);
+  } catch {
+    /* ignore */
+  }
+  attachSessionHeaderHook(ses);
+  return ses;
 }
 
 /** Applies the active device profile to both the WebContents and its Session. */

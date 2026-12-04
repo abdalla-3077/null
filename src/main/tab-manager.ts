@@ -8,7 +8,7 @@ import {
 } from './window-manager';
 import { getAllSettings, getSetting, setSetting } from './settings-store';
 import { NULL_ERROR_PREFIX, NULL_NEWTAB, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, isValidHttpUrl, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
-import { applyDeviceProfileToView, syncAppUserAgentFallback } from './device-profile';
+import { applyDeviceProfileToView, prepareDeviceProfileSession, syncAppUserAgentFallback } from './device-profile';
 import {
   classifySensitiveUrl,
   isHostTrusted,
@@ -581,6 +581,7 @@ function attachViewEvents(record: TabRecord): void {
     }
   });
   wc.on('will-redirect', (e, url) => {
+    if (!e.isMainFrame) return;
     if (/^(null|file):/i.test(url)) {
       e.preventDefault();
       return;
@@ -681,12 +682,14 @@ export function createTab(
     }
   }
   const logicalUrl = isNewTabUrl(initialUrl) ? NULL_NEWTAB : initialUrl;
+  const partition = `null-tab-${id}`;
+  prepareDeviceProfileSession(partition);
   const view = new WebContentsView({
     webPreferences: {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      partition: `null-tab-${id}`,
+      partition,
       backgroundThrottling: false,
     },
   });
@@ -754,10 +757,21 @@ export function layoutTabViews(): void {
   updateViewVisibility();
 }
 
+function focusIfActive(record: TabRecord): void {
+  if (record.id !== activeTabId || isModalOpen()) return;
+  try {
+    record.view.webContents.focus();
+  } catch {
+    /* ignore */
+  }
+}
+
 export function setActiveTab(id: string): void {
-  if (!tabs.has(id)) return;
+  const record = tabs.get(id);
+  if (!record) return;
   activeTabId = id;
   updateViewVisibility();
+  if (record.url && !record.url.startsWith('null://')) focusIfActive(record);
   broadcastTabs();
 }
 
@@ -832,6 +846,7 @@ export function navigateTab(id: string, input: string, options?: { skipUpgrade?:
   }
   if (upgraded !== resolved) record.upgradeFallback = resolved;
   void record.view.webContents.loadURL(upgraded).catch(() => undefined);
+  if (!upgraded.startsWith('null://')) focusIfActive(record);
 }
 
 export function navigateTabConfirmed(id: string, url: string): void {
@@ -841,6 +856,7 @@ export function navigateTabConfirmed(id: string, url: string): void {
   record.siteKey = null;
   record.siteKind = null;
   void record.view.webContents.loadURL(url).catch(() => undefined);
+  focusIfActive(record);
 }
 
 export function navigateSensitiveConfirmed(id: string, url: string, trustHost: boolean): void {
@@ -859,6 +875,7 @@ export function navigateSensitiveConfirmed(id: string, url: string, trustHost: b
     }
   }
   void record.view.webContents.loadURL(url).catch(() => undefined);
+  focusIfActive(record);
 }
 
 export function goBack(id: string): void {
