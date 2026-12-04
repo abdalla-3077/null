@@ -47,7 +47,7 @@ import {
   zoomIn,
   zoomOut,
 } from '../tab-manager';
-import { closeAiPanel, isAiPanelOpen, layoutAiPanel, openAiPanel } from '../ai-panel-manager';
+import { applyDeviceProfileToAiPanel, closeAiPanel, isAiPanelOpen, layoutAiPanel, openAiPanel } from '../ai-panel-manager';
 import { clearPrivacyData } from '../privacy-manager';
 import {
   cancelDownload,
@@ -84,7 +84,8 @@ import { attachDownloadHandler } from '../download-manager';
 import { getAllSettings, getSetting, setSetting } from '../settings-store';
 import { writeInternalPages } from '../null-protocol';
 import { fetchSiteImage, fetchSiteResource, inspectTab, setTabDevToolsOpen } from '../site-inspector';
-import { DEVICE_PROFILES, isValidHttpUrl } from '../../shared/config';
+import { isValidHttpUrl } from '../../shared/config';
+import { getActiveDeviceProfile } from '../device-profile';
 import type { AppSettings, SiteResourceKind } from '../../shared/types';
 
 function senderWindow(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
@@ -136,7 +137,10 @@ export function registerIpc(preloadPath: string): void {
     }
     if (key === 'darkReader') applyDarkReaderToAllTabs();
     if (key === 'youtubeTheme' || key === 'googleTheme') applySiteThemesToAllTabs();
-    if (key === 'deviceProfile') applyDeviceProfileToAllTabs();
+    if (key === 'deviceProfile') {
+      applyDeviceProfileToAllTabs();
+      applyDeviceProfileToAiPanel();
+    }
     if (key === 'aiPanelOpen') {
       if (value) {
         const providers = getSetting('aiProviders');
@@ -278,9 +282,7 @@ export function registerIpc(preloadPath: string): void {
   ipcMain.handle('browser:clear-session', () => clearPrivacyData());
   ipcMain.handle('browser:emergency', () => triggerEmergency());
 
-  ipcMain.handle('browser:device-profile', () =>
-    DEVICE_PROFILES[getSetting('deviceProfile')] ?? DEVICE_PROFILES.linux,
-  );
+  ipcMain.handle('browser:device-profile', () => getActiveDeviceProfile());
 
   ipcMain.handle('browser:downloads', () => getDownloads());
   ipcMain.handle('browser:download-reveal', (_e, p: string) => showDownloadInFolder(p));

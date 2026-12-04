@@ -11,6 +11,7 @@ import { registerNullProtocol, writeInternalPages } from './main/null-protocol';
 import { registerIpc, setPreloadPath } from './main/ipc';
 import { cleanupOnQuit } from './main/privacy-manager';
 import { handleCertificateError } from './main/tab-manager';
+import { syncAppUserAgentFallback } from './main/device-profile';
 
 app.on('certificate-error', (event, webContents, url, error, certificate, callback, isMainFrame) => {
   handleCertificateError(event, webContents, url, error, certificate, callback, isMainFrame);
@@ -24,6 +25,7 @@ const PRELOAD_PATH = path.join(__dirname, 'preload.js');
 setPreloadPath(PRELOAD_PATH);
 
 function boot(): void {
+  syncAppUserAgentFallback();
   try {
     writeInternalPages();
   } catch {

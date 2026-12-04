@@ -7,7 +7,8 @@ import {
   setPageFullscreen,
 } from './window-manager';
 import { getAllSettings, getSetting, setSetting } from './settings-store';
-import { DEVICE_PROFILES, NULL_NEWTAB, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
+import { NULL_NEWTAB, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
+import { applyDeviceProfileToView, syncAppUserAgentFallback } from './device-profile';
 import {
   classifySensitiveUrl,
   isHostTrusted,
@@ -308,11 +309,6 @@ export function approveCertificate(tabId: string, url: string): void {
   const host = hostOf(url);
   if (host) approvedCertHosts.add(host);
   navigateTabConfirmed(tabId, url);
-}
-
-function applyUserAgentToView(view: WebContentsView): void {
-  const profile = DEVICE_PROFILES[getSetting('deviceProfile')] ?? DEVICE_PROFILES.linux;
-  view.webContents.setUserAgent(profile.userAgent);
 }
 
 function snapshot(r: TabRecord): TabInfo {
@@ -655,7 +651,7 @@ export function createTab(
     },
   });
   view.webContents.setBackgroundThrottling(false);
-  applyUserAgentToView(view);
+  applyDeviceProfileToView(view);
   lazyAttachDownload(view.webContents.session);
   attachPermissionHandlers(view.webContents.session, id);
   const record: TabRecord = {
@@ -977,7 +973,8 @@ export function openExternal(url: string): void {
 }
 
 export function applyDeviceProfileToAllTabs(): void {
-  for (const r of tabs.values()) applyUserAgentToView(r.view);
+  syncAppUserAgentFallback();
+  for (const r of tabs.values()) applyDeviceProfileToView(r.view);
 }
 
 export function clearAllTabs(): void {

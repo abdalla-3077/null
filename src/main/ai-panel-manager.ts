@@ -1,7 +1,7 @@
 import { WebContentsView, session } from 'electron';
 import { getMainWindow, getAiPanelBounds, isFullscreen, isModalOpen } from './window-manager';
-import { getSetting } from './settings-store';
-import { DEVICE_PROFILES } from '../shared/config';
+import { applyDeviceProfileToView } from './device-profile';
+import { attachPermissionHandlers } from './permissions';
 
 let aiView: WebContentsView | null = null;
 let aiDownloadAttacher: ((ses: Electron.Session) => void) | null = null;
@@ -26,7 +26,6 @@ export function isAiPanelOpen(): boolean {
 export function openAiPanel(url: string): void {
   const win = getMainWindow();
   if (!win) return;
-  const profile = DEVICE_PROFILES[getSetting('deviceProfile')] ?? DEVICE_PROFILES.linux;
   if (!aiView) {
     aiView = new WebContentsView({
       webPreferences: {
@@ -36,7 +35,8 @@ export function openAiPanel(url: string): void {
         partition: 'null-ai',
       },
     });
-    aiView.webContents.setUserAgent(profile.userAgent);
+    applyDeviceProfileToView(aiView);
+    attachPermissionHandlers(aiView.webContents.session, 'ai-panel');
     aiView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     lazyAiDownload(aiView.webContents.session);
     win.contentView.addChildView(aiView);
@@ -46,6 +46,10 @@ export function openAiPanel(url: string): void {
     void aiView.webContents.loadURL(url).catch(() => undefined);
   }
   layoutAiPanel();
+}
+
+export function applyDeviceProfileToAiPanel(): void {
+  if (aiView) applyDeviceProfileToView(aiView);
 }
 
 export function closeAiPanel(): void {

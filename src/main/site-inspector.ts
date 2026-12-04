@@ -1,6 +1,6 @@
 import { net } from 'electron';
-import { DEVICE_PROFILES, isLocalNetworkInput } from '../shared/config';
-import { getSetting } from './settings-store';
+import { isLocalNetworkInput } from '../shared/config';
+import { getActiveDeviceProfile } from './device-profile';
 import { getTabRecord } from './tab-manager';
 import type {
   PageMeta,
@@ -248,7 +248,7 @@ export async function inspectTab(tabId: string | null): Promise<TabDevInfo | nul
     /* ignore */
   }
 
-  const profile = getSetting('deviceProfile');
+  const profile = getActiveDeviceProfile();
   const { meta, error } = await extractMeta(wc);
 
   return {
@@ -260,7 +260,7 @@ export async function inspectTab(tabId: string | null): Promise<TabDevInfo | nul
     protocol: protocolOf(url),
     security: securityOf(url, record.certError),
     userAgent,
-    deviceProfile: DEVICE_PROFILES[profile]?.name ?? profile,
+    deviceProfile: profile.name,
     processId,
     loading: record.loading,
     canGoBack: record.canGoBack,
@@ -287,7 +287,7 @@ interface FetchOutcome {
 async function fetchText(url: string): Promise<FetchOutcome> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
-  const profile = DEVICE_PROFILES[getSetting('deviceProfile')] ?? DEVICE_PROFILES.linux;
+  const profile = getActiveDeviceProfile();
   try {
     const res = await net.fetch(url, {
       signal: controller.signal,
@@ -428,7 +428,7 @@ export async function fetchSiteImage(rawUrl: string | null, referer?: string | n
     return fail('Preview is not available for local network images.', '', imageHost);
   }
 
-  const profile = DEVICE_PROFILES[getSetting('deviceProfile')] ?? DEVICE_PROFILES.linux;
+  const profile = getActiveDeviceProfile();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
 
