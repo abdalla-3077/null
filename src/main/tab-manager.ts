@@ -7,14 +7,14 @@ import {
   setPageFullscreen,
 } from './window-manager';
 import { getAllSettings, getSetting, setSetting } from './settings-store';
-import { DEVICE_PROFILES, NULL_NEWTAB, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
+import { DEVICE_PROFILES, NULL_ERROR_PREFIX, NULL_NEWTAB, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, isValidHttpUrl, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
 import {
   classifySensitiveUrl,
   isHostTrusted,
   trustHostForUrl,
   type SensitiveCategory,
 } from '../shared/sensitive-sites';
-import { getNewtabUrl, writeInternalPages } from './null-protocol';
+import { buildErrorUrl, isNewTabUrl, registerNullProtocolForSession } from './null-protocol';
 import { recordVisit, updateVisitMeta, updateBookmarkMeta } from './session-store';
 import { attachPermissionHandlers } from './permissions';
 import type { SearchEngineId, TabInfo } from '../shared/types';
@@ -46,7 +46,10 @@ interface TabRecord {
 }
 
 const tabs = new Map<string, TabRecord>();
-const approvedCertHosts = new Set<string>();
+/** Host -> set of approved certificate fingerprints for the current session. */
+const approvedCertFingerprints = new Map<string, Set<string>>();
+/** Latest main-frame certificate error per tab awaiting user approval. */
+const pendingCertByTab = new Map<string, { host: string; url: string; fingerprint: string }>();
 let activeTabId: string | null = null;
 let closedStack: { url: string; title: string }[] = [];
 let emit: (channel: string, ...args: unknown[]) => void = () => undefined;
@@ -285,13 +288,15 @@ export function handleCertificateError(
 ): void {
   event.preventDefault();
   const host = hostOf(url);
-  if (host && approvedCertHosts.has(host)) {
+  const fingerprint = certificate.fingerprint ?? '';
+  if (host && fingerprint && approvedCertFingerprints.get(host)?.has(fingerprint)) {
     callback(true);
     return;
   }
   if (isMainFrame) {
     const record = getViewByContentsId(webContents.id);
-    if (record) {
+    if (record && host && fingerprint) {
+      pendingCertByTab.set(record.id, { host, url, fingerprint });
       emit('browser:cert-warning', {
         tabId: record.id,
         url,
@@ -305,9 +310,29 @@ export function handleCertificateError(
 }
 
 export function approveCertificate(tabId: string, url: string): void {
+  const pending = pendingCertByTab.get(tabId);
   const host = hostOf(url);
-  if (host) approvedCertHosts.add(host);
-  navigateTabConfirmed(tabId, url);
+  if (!pending || !host || pending.host !== host || !pending.fingerprint) {
+    return;
+  }
+  let approved = approvedCertFingerprints.get(host);
+  if (!approved) {
+    approved = new Set<string>();
+    approvedCertFingerprints.set(host, approved);
+  }
+  approved.add(pending.fingerprint);
+  pendingCertByTab.delete(tabId);
+  navigateTabConfirmed(tabId, pending.url);
+}
+
+function resolveNewTabGoTarget(rawTo: string, engineId: SearchEngineId): string | null {
+  const trimmed = rawTo.trim();
+  if (!trimmed) return null;
+  if (/^(file|javascript|vbscript|data|chrome|null|about|blob):/i.test(trimmed)) {
+    return null;
+  }
+  const resolved = resolveInputToUrl(trimmed, engineId);
+  return isValidHttpUrl(resolved) ? resolved : null;
 }
 
 function applyUserAgentToView(view: WebContentsView): void {
@@ -452,19 +477,20 @@ function attachViewEvents(record: TabRecord): void {
     broadcastTabs();
   });
   wc.on('did-navigate', (_e, url) => {
-    record.url = url.startsWith('file://') && url.includes('null-pages') ? NULL_NEWTAB : url;
+    record.url = isNewTabUrl(url) ? NULL_NEWTAB : url;
     record.translated = isTranslatedUrl(url);
     if (!record.translated) record.originalUrl = '';
     record.darkKey = null;
     applySiteTheme(record, url);
     record.upgradeFallback = null;
-    record.certError = approvedCertHosts.has(hostOf(url));
+    if (!url.startsWith(NULL_ERROR_PREFIX)) pendingCertByTab.delete(record.id);
+    record.certError = (approvedCertFingerprints.get(hostOf(url))?.size ?? 0) > 0;
     record.canGoBack = wc.navigationHistory.canGoBack();
     record.canGoForward = wc.navigationHistory.canGoForward();
     broadcastTabs();
   });
   wc.on('did-navigate-in-page', (_e, url) => {
-    record.url = url.startsWith('file://') && url.includes('null-pages') ? NULL_NEWTAB : url;
+    record.url = isNewTabUrl(url) ? NULL_NEWTAB : url;
     applySiteTheme(record, url);
     broadcastTabs();
   });
@@ -496,14 +522,9 @@ function attachViewEvents(record: TabRecord): void {
     record.loading = false;
     record.title = 'Failed to load';
     broadcastTabs();
-    try {
-      const pages = writeInternalPages();
-      const errUrl = pages.errorFor(String(code), desc, validatedURL);
-      record.url = errUrl;
-      void record.view.webContents.loadURL(errUrl).catch(() => undefined);
-    } catch {
-      /* ignore */
-    }
+    const errUrl = buildErrorUrl(String(code), desc, validatedURL);
+    record.url = errUrl;
+    void record.view.webContents.loadURL(errUrl).catch(() => undefined);
   });
   wc.on('media-started-playing', () => {
     record.audible = true;
@@ -514,22 +535,37 @@ function attachViewEvents(record: TabRecord): void {
     broadcastTabs();
   });
   wc.on('will-navigate', (e, url) => {
-    if (url.startsWith('null://set-engine')) {
+    const currentUrl = targetUrlOf(record);
+    if (/^file:/i.test(url)) {
       e.preventDefault();
-      let engineId = '';
-      try {
-        engineId = new URL(url).searchParams.get('id') ?? '';
-      } catch {
-        engineId = '';
-      }
-      applySearchEngine(engineId, record.id);
       return;
     }
-    if (url.startsWith('null://go')) {
-      e.preventDefault();
-      const u = new URL(url);
-      const to = u.searchParams.get('to') ?? '';
-      if (to) navigateTab(record.id, to);
+    if (/^null:/i.test(url)) {
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        e.preventDefault();
+        return;
+      }
+      if (parsed.hostname === 'set-engine') {
+        e.preventDefault();
+        if (!isNewTabUrl(currentUrl)) return;
+        const engineId = parsed.searchParams.get('id') ?? '';
+        applySearchEngine(engineId, record.id);
+        return;
+      }
+      if (parsed.hostname === 'go') {
+        e.preventDefault();
+        if (!isNewTabUrl(currentUrl)) return;
+        const to = parsed.searchParams.get('to') ?? '';
+        const target = resolveNewTabGoTarget(to, getSetting('searchEngine'));
+        if (target) navigateTab(record.id, target);
+        return;
+      }
+      if (!/^null:/i.test(currentUrl)) {
+        e.preventDefault();
+      }
       return;
     }
     if (upgradeUrl(url) !== url && !record.failedUpgrades.has(url)) {
@@ -549,7 +585,10 @@ function attachViewEvents(record: TabRecord): void {
     }
   });
   wc.on('will-redirect', (e, url) => {
-    if (url.startsWith('null://') || url.startsWith('file://')) return;
+    if (/^(null|file):/i.test(url)) {
+      e.preventDefault();
+      return;
+    }
     if (upgradeUrl(url) !== url && !record.failedUpgrades.has(url)) {
       e.preventDefault();
       navigateTab(record.id, url);
@@ -562,14 +601,22 @@ function attachViewEvents(record: TabRecord): void {
     }
   });
   wc.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('null://go')) {
-      const u = new URL(url);
-      const to = u.searchParams.get('to') ?? '';
-      if (to) navigateTab(record.id, to);
+    const currentUrl = targetUrlOf(record);
+    if (/^null:/i.test(url)) {
+      if (!isNewTabUrl(currentUrl)) return { action: 'deny' };
+      try {
+        const parsed = new URL(url);
+        if (parsed.hostname === 'go') {
+          const to = parsed.searchParams.get('to') ?? '';
+          const target = resolveNewTabGoTarget(to, getSetting('searchEngine'));
+          if (target) createTab(target, true);
+        }
+      } catch {
+        /* ignore malformed null:// URL */
+      }
       return { action: 'deny' };
     }
-    if (url.startsWith('null://')) {
-      void record.view.webContents.loadURL(url).catch(() => undefined);
+    if (!isValidHttpUrl(url)) {
       return { action: 'deny' };
     }
     const sensitive = shouldWarnSensitive(url);
@@ -637,14 +684,7 @@ export function createTab(
       initialUrl = NULL_NEWTAB;
     }
   }
-  const logicalUrl = initialUrl;
-  if (initialUrl === NULL_NEWTAB || initialUrl === 'null://newtab/') {
-    try {
-      initialUrl = getNewtabUrl();
-    } catch {
-      /* fall back to logical */
-    }
-  }
+  const logicalUrl = isNewTabUrl(initialUrl) ? NULL_NEWTAB : initialUrl;
   const view = new WebContentsView({
     webPreferences: {
       contextIsolation: true,
@@ -655,6 +695,7 @@ export function createTab(
     },
   });
   view.webContents.setBackgroundThrottling(false);
+  registerNullProtocolForSession(view.webContents.session);
   applyUserAgentToView(view);
   lazyAttachDownload(view.webContents.session);
   attachPermissionHandlers(view.webContents.session, id);
@@ -684,7 +725,7 @@ export function createTab(
   tabs.set(id, record);
   attachViewEvents(record);
   win.contentView.addChildView(view);
-  void view.webContents.loadURL(initialUrl).catch(() => undefined);
+  void view.webContents.loadURL(logicalUrl).catch(() => undefined);
   if (activate) {
     setActiveTab(id);
   } else {
@@ -752,6 +793,7 @@ export function closeTab(id: string): void {
       /* ignore */
     }
   }
+  pendingCertByTab.delete(id);
   tabs.delete(id);
   if (activeTabId === id) {
     const remaining = orderedTabs();
@@ -798,7 +840,7 @@ export function navigateTab(id: string, input: string, options?: { skipUpgrade?:
 
 export function navigateTabConfirmed(id: string, url: string): void {
   const record = tabs.get(id);
-  if (!record) return;
+  if (!record || !isValidHttpUrl(url)) return;
   record.darkKey = null;
   record.siteKey = null;
   record.siteKind = null;
@@ -807,7 +849,7 @@ export function navigateTabConfirmed(id: string, url: string): void {
 
 export function navigateSensitiveConfirmed(id: string, url: string, trustHost: boolean): void {
   const record = tabs.get(id);
-  if (!record) return;
+  if (!record || !isValidHttpUrl(url)) return;
   record.darkKey = null;
   record.siteKey = null;
   record.siteKind = null;
@@ -841,7 +883,6 @@ export function reloadTab(id: string, hard = false): void {
 }
 
 export function refreshNewTabPages(): void {
-  const newtabUrl = getNewtabUrl();
   for (const record of tabs.values()) {
     let currentUrl = '';
     try {
@@ -849,8 +890,8 @@ export function refreshNewTabPages(): void {
     } catch {
       continue;
     }
-    if (currentUrl === newtabUrl) {
-      void record.view.webContents.loadURL(newtabUrl).catch(() => undefined);
+    if (isNewTabUrl(currentUrl) || isNewTabUrl(record.url)) {
+      void record.view.webContents.loadURL(NULL_NEWTAB).catch(() => undefined);
     }
   }
 }
@@ -872,28 +913,18 @@ export function applySearchEngine(id: string, exceptTabId?: string): SearchEngin
   if (!next) return null;
   if (getSetting('searchEngine') === next) return next;
   setSetting('searchEngine', next);
-  try {
-    writeInternalPages();
-  } catch {
-    /* ignore */
-  }
   emit('settings:changed', getAllSettings());
-  try {
-    const newtabUrl = getNewtabUrl();
-    for (const r of tabs.values()) {
-      if (r.id === exceptTabId) continue;
-      let live = '';
-      try {
-        live = r.view.webContents.getURL();
-      } catch {
-        /* ignore */
-      }
-      if (r.url === NULL_NEWTAB || (live.startsWith('file://') && live.includes('null-pages'))) {
-        void r.view.webContents.loadURL(newtabUrl).catch(() => undefined);
-      }
+  for (const r of tabs.values()) {
+    if (r.id === exceptTabId) continue;
+    let live = '';
+    try {
+      live = r.view.webContents.getURL();
+    } catch {
+      /* ignore */
     }
-  } catch {
-    /* ignore */
+    if (isNewTabUrl(r.url) || isNewTabUrl(live)) {
+      void r.view.webContents.loadURL(NULL_NEWTAB).catch(() => undefined);
+    }
   }
   return next;
 }
@@ -973,11 +1004,23 @@ export function getTabRecord(id: string): TabRecord | undefined {
 }
 
 export function openExternal(url: string): void {
-  void shell.openExternal(url);
+  if (typeof url !== 'string') return;
+  const trimmed = url.trim();
+  if (!isValidHttpUrl(trimmed)) return;
+  void shell.openExternal(trimmed);
 }
 
 export function applyDeviceProfileToAllTabs(): void {
   for (const r of tabs.values()) applyUserAgentToView(r.view);
+}
+
+export function clearClosedTabs(): void {
+  closedStack = [];
+}
+
+export function clearCertApprovals(): void {
+  approvedCertFingerprints.clear();
+  pendingCertByTab.clear();
 }
 
 export function clearAllTabs(): void {
@@ -998,7 +1041,8 @@ export function clearAllTabs(): void {
   }
   tabs.clear();
   closedStack = [];
-  approvedCertHosts.clear();
+  approvedCertFingerprints.clear();
+  pendingCertByTab.clear();
   activeTabId = null;
 }
 
@@ -1007,22 +1051,22 @@ export async function clearTabsSessionData(): Promise<void> {
   for (const r of tabs.values()) {
     partitions.add(`null-tab-${r.id}`);
   }
-  for (const p of partitions) {
-    try {
+  await Promise.allSettled(
+    [...partitions].map(async (p) => {
       const ses = session.fromPartition(p);
-      await ses.clearStorageData({
-        storages: [
-          'cookies',
-          'localstorage',
-          'indexdb',
-                    'cachestorage',
-          'serviceworkers',
-        ],
-      });
-      await ses.clearCache();
-      await ses.clearHostResolverCache();
-    } catch {
-      /* ignore */
-    }
-  }
+      await Promise.allSettled([
+        ses.clearStorageData({
+          storages: [
+            'cookies',
+            'localstorage',
+            'indexdb',
+            'cachestorage',
+            'serviceworkers',
+          ],
+        }),
+        ses.clearCache(),
+        ses.clearHostResolverCache(),
+      ]);
+    }),
+  );
 }

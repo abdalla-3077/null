@@ -7,10 +7,17 @@ import { getMainWindow } from './main/window-manager';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { createMainWindow } from './main/window-manager';
-import { registerNullProtocol, writeInternalPages } from './main/null-protocol';
+import { cleanupLegacyInternalPages, registerNullProtocol } from './main/null-protocol';
 import { registerIpc, setPreloadPath } from './main/ipc';
 import { cleanupOnQuit } from './main/privacy-manager';
 import { handleCertificateError } from './main/tab-manager';
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+});
 
 app.on('certificate-error', (event, webContents, url, error, certificate, callback, isMainFrame) => {
   handleCertificateError(event, webContents, url, error, certificate, callback, isMainFrame);
@@ -24,11 +31,7 @@ const PRELOAD_PATH = path.join(__dirname, 'preload.js');
 setPreloadPath(PRELOAD_PATH);
 
 function boot(): void {
-  try {
-    writeInternalPages();
-  } catch {
-    /* ignore */
-  }
+  void cleanupLegacyInternalPages();
   registerNullProtocol();
   registerIpc(PRELOAD_PATH);
   const win = createMainWindow(PRELOAD_PATH);

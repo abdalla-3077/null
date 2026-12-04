@@ -1,17 +1,35 @@
-import { app, protocol, net } from 'electron';
+import { app, session } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { getSetting } from './settings-store';
 import { SITE_ICONS } from './site-icon-data';
-import { SEARCH_ENGINES, SEARCH_ENGINE_ORDER, PRIVACY_LABEL } from '../shared/config';
+import {
+  NULL_ERROR_PREFIX,
+  NULL_NEWTAB,
+  PRIVACY_LABEL,
+  SEARCH_ENGINES,
+  SEARCH_ENGINE_ORDER,
+  isValidHttpUrl,
+} from '../shared/config';
 import type { SearchEngineId, WallpaperId } from '../shared/types';
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-export const NULL_HOST = 'null-pages';
-export const NULL_NEWTAB_URL = `file://${NULL_HOST}/newtab.html`;
+export function isNewTabUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'null:' && u.hostname === 'newtab';
+  } catch {
+    return false;
+  }
+}
+
+export function buildErrorUrl(code: string, desc: string, url: string): string {
+  const params = new URLSearchParams({ code, desc, url });
+  return `${NULL_ERROR_PREFIX}?${params.toString()}`;
+}
 
 type ThemeName = 'blue' | 'red' | 'neutral';
 
@@ -113,12 +131,23 @@ const WALLPAPERS: { id: WallpaperId; name: string }[] = [
   { id: 'nebula-drift', name: 'Nebula drift' },
 ];
 
+const wallpaperCache = new Map<WallpaperId, { file: string; mtimeMs: number; dataUri: string }>();
+
 function wallpaperDataUri(id: WallpaperId): string {
+  if (id === 'none') return '';
   try {
     const root = app.isPackaged ? process.resourcesPath : app.getAppPath();
     const file = path.join(root, app.isPackaged ? 'wallpapers' : 'assets/wallpapers', `${id}.svg`);
-    return `data:image/svg+xml;base64,${fs.readFileSync(file).toString('base64')}`;
+    const stat = fs.statSync(file);
+    const cached = wallpaperCache.get(id);
+    if (cached && cached.file === file && cached.mtimeMs === stat.mtimeMs) {
+      return cached.dataUri;
+    }
+    const dataUri = `data:image/svg+xml;base64,${fs.readFileSync(file).toString('base64')}`;
+    wallpaperCache.set(id, { file, mtimeMs: stat.mtimeMs, dataUri });
+    return dataUri;
   } catch {
+    wallpaperCache.delete(id);
     return '';
   }
 }
@@ -190,7 +219,7 @@ export function newTabHtml(theme?: unknown, appearance?: unknown, opts?: NewTabO
     .map((id) => {
       const active = id === engine;
       const info = SEARCH_ENGINES[id];
-      return `<button type="button" role="option" data-id="${id}" aria-selected="${active}"><img src="${ENGINE_ICONS[id]}" alt=""><span class="nm">${escapeHtml(info.name)}<small>${escapeHtml(PRIVACY_LABEL[info.privacy])}</small></span><span class="tick" aria-hidden="true">✓</span></button>`;
+      return `<button type="button" role="option" data-id="${id}" data-name="${escapeHtml(info.name)}" aria-selected="${active}"><img src="${ENGINE_ICONS[id]}" alt=""><span class="nm">${escapeHtml(info.name)}<small>${escapeHtml(PRIVACY_LABEL[info.privacy])}</small></span><span class="tick" aria-hidden="true">✓</span></button>`;
     })
     .join('');
   const aiRow =
@@ -310,7 +339,7 @@ const eng=document.getElementById('eng'),menu=document.getElementById('engMenu')
 const opts=[...menu.querySelectorAll('[role=option]')];
 q.focus();
 function setMenu(open){menu.hidden=!open;eng.setAttribute('aria-expanded',String(open));}
-function pick(id){const o=opts.find(x=>x.dataset.id===id);if(!o)return;const nm=o.querySelector('.nm').textContent;engIcon.src=o.querySelector('img').src;engName.textContent=nm;q.placeholder='Search '+nm+' or enter address';eng.setAttribute('aria-label','Search engine: '+nm+'. Opens engine menu.');opts.forEach(x=>x.setAttribute('aria-selected',String(x===o)));setMenu(false);q.focus();location.href='null://set-engine?id='+encodeURIComponent(id);}
+function pick(id){const o=opts.find(x=>x.dataset.id===id);if(!o)return;const nm=o.dataset.name||o.querySelector('.nm').firstChild.textContent||'';engIcon.src=o.querySelector('img').src;engName.textContent=nm;q.placeholder='Search '+nm+' or enter address';eng.setAttribute('aria-label','Search engine: '+nm+'. Opens engine menu.');opts.forEach(x=>x.setAttribute('aria-selected',String(x===o)));setMenu(false);q.focus();location.href='null://set-engine?id='+encodeURIComponent(id);}
 const selected=()=>opts.find(o=>o.getAttribute('aria-selected')==='true')||opts[0];
 eng.addEventListener('click',e=>{e.stopPropagation();setMenu(menu.hidden);});
 eng.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();setMenu(true);selected().focus();}});
@@ -338,8 +367,10 @@ const w=await(await fetch('https://api.open-meteo.com/v1/forecast?latitude='+loc
 const cur=w&&w.current;if(!cur){s.textContent='Weather unavailable.';return;}
 t.textContent=Math.round(cur.temperature_2m)+'°';s.textContent=wxCode(cur.weather_code)+' · '+(loc.name||NULL_CITY)+(loc.country?' '+loc.country:'');m.hidden=false;m.innerHTML='<span>Humidity '+cur.relative_humidity_2m+'%</span><span>Wind '+Math.round(cur.wind_speed_10m)+' km/h</span>';}catch{s.textContent='Weather unavailable offline.';}}
 async function loadCx(){if(!NULL_CX)return;const box=document.getElementById('cx');if(!box)return;
-try{const coins=[['BTCUSDT','BTC'],['ETHUSDT','ETH'],['SOLUSDT','SOL']];let rows='';
-for(const [sym,label] of coins){const r=await(await fetch('https://api.binance.com/api/v3/ticker/24hr?symbol='+sym)).json();const px=Number(r.lastPrice),chg=Number(r.priceChangePercent);
+try{const coins=[['BTCUSDT','BTC'],['ETHUSDT','ETH'],['SOLUSDT','SOL']];
+const settled=await Promise.allSettled(coins.map(async([sym,label])=>{const res=await fetch('https://api.binance.com/api/v3/ticker/24hr?symbol='+sym);if(!res.ok)throw new Error('http');const r=await res.json();return{label,px:Number(r.lastPrice),chg:Number(r.priceChangePercent)};}));
+let rows='';
+for(const item of settled){if(item.status!=='fulfilled')continue;const{label,px,chg}=item.value;if(!Number.isFinite(px)||!Number.isFinite(chg))continue;
 const fmt=px>=1000?px.toLocaleString('en-US',{maximumFractionDigits:0}):px>=10?px.toLocaleString('en-US',{maximumFractionDigits:2}):String(px);
 rows+='<div class="cxrow"><img class="cxicon" src="'+cxIcon(label)+'" alt=""><span class="cxcoin">'+label+'</span><span class="cxprice">$'+fmt+'</span><span class="cxchg '+(chg>=0?'up':'down')+'">'+(chg>=0?'+':'')+chg.toFixed(2)+'%</span></div>';}
 if(!rows)throw new Error('empty');box.innerHTML=rows;}catch{
@@ -357,6 +388,13 @@ export function errorHtml(code: string, desc: string, url: string, theme?: unkno
   const t = normalizeTheme(theme ?? currentTheme().theme);
   const a = (appearance ?? currentTheme().appearance) === 'light' ? 'light' : 'dark';
   const p = palette(t, a);
+  const rawCode = code.trim();
+  const codeBadge = rawCode
+    ? /^-?\d+$/.test(rawCode)
+      ? `ERROR ${rawCode}`
+      : rawCode.toUpperCase()
+    : 'CONNECTION ERROR';
+  const retryUrl = isValidHttpUrl(url) ? url : '';
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="${a}"><title>Cannot reach page</title>
 <style>
 *{box-sizing:border-box}
@@ -373,107 +411,81 @@ button:hover{border-color:${p.borderStrong}}
 button.primary{background:${p.accent};border-color:${p.accent};color:#fff}
 button:focus-visible{outline:2px solid ${p.accent};outline-offset:3px}
 </style></head><body><div class="card">
-<div class="code-big">OFFLINE</div>
+<div class="code-big">${escapeHtml(codeBadge)}</div>
 <h1>This page can't be reached</h1>
 <p>${escapeHtml(desc) || 'The connection failed.'}</p>
 <div class="url">${escapeHtml(url)}</div>
-<div class="row"><button class="primary" onclick="location.reload()">Retry</button><button onclick="history.back()">Go back</button><button onclick="location.href='NULL_NEWTAB_PLACEHOLDER'">New tab</button></div>
-</div></body></html>`.replace('NULL_NEWTAB_PLACEHOLDER', NULL_NEWTAB_URL);
+<div class="row"><button class="primary" data-retry="${escapeHtml(retryUrl)}" onclick="const u=this.dataset.retry;if(u)location.href=u;else location.reload()">Retry</button><button onclick="history.back()">Go back</button><button onclick="location.href='${NULL_NEWTAB}'">New tab</button></div>
+</div></body></html>`;
 }
 
-function pagesDir(): string {
-  const dir = path.join(app.getPath('userData'), 'null-pages');
+const INTERNAL_HTML_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'x-frame-options': 'DENY',
+  'content-security-policy': "frame-ancestors 'none'",
+};
+
+function handleNullProtocolRequest(request: Request): Response {
+  let u: URL;
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    u = new URL(request.url);
   } catch {
-    /* ignore */
+    return new Response('Bad request', { status: 400, headers: { 'content-type': 'text/plain; charset=utf-8' } });
   }
-  return dir;
-}
-
-export function writeInternalPages(): { newtab: string; errorFor: (code: string, desc: string, url: string) => string } {
-  const dir = pagesDir();
-  const newtabPath = path.join(dir, 'newtab.html');
   const { theme, appearance } = currentTheme();
-  try {
-    fs.writeFileSync(newtabPath, newTabHtml(theme, appearance));
-  } catch {
-    /* ignore */
+  const host = u.hostname || u.host;
+  if (host === 'error') {
+    return new Response(
+      errorHtml(
+        u.searchParams.get('code') ?? '',
+        u.searchParams.get('desc') ?? '',
+        u.searchParams.get('url') ?? '',
+        theme,
+        appearance,
+      ),
+      { headers: INTERNAL_HTML_HEADERS },
+    );
   }
-  const newtabUrl = `file://${newtabPath}`;
-  return {
-    newtab: newtabUrl,
-    errorFor: (code, desc, url) => {
-      const p = path.join(dir, `error-${Date.now()}.html`);
-      try {
-        fs.writeFileSync(p, errorHtml(code, desc, url, theme, appearance).replace(NULL_NEWTAB_URL, newtabUrl));
-      } catch {
-        /* ignore */
-      }
-      return `file://${p}`;
-    },
-  };
+  if (host === 'go' || host === 'set-engine') {
+    return new Response(null, { status: 204 });
+  }
+  if (host === 'newtab') {
+    try {
+      return new Response(newTabHtml(theme, appearance), {
+        headers: INTERNAL_HTML_HEADERS,
+      });
+    } catch {
+      return new Response('New tab', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    }
+  }
+  return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 }
 
-export function getNewtabUrl(): string {
-  return `file://${path.join(pagesDir(), 'newtab.html')}`;
+let sessionHookRegistered = false;
+
+export function registerNullProtocolForSession(ses: Electron.Session): void {
+  try {
+    if (ses.protocol.isProtocolHandled('null')) return;
+    ses.protocol.handle('null', (request) => handleNullProtocolRequest(request));
+  } catch {
+    /* already registered or session destroyed */
+  }
 }
 
 export function registerNullProtocol(): void {
-  try {
-    protocol.handle('null', async (request) => {
-      let u: URL;
-      try {
-        u = new URL(request.url);
-      } catch {
-        return new Response('Bad request', { status: 400 });
-      }
-      const { theme, appearance } = currentTheme();
-      const host = u.hostname || u.host;
-      if (host === 'error') {
-        return new Response(
-          errorHtml(
-            u.searchParams.get('code') ?? '',
-            u.searchParams.get('desc') ?? '',
-            u.searchParams.get('url') ?? '',
-            theme,
-            appearance,
-          ).replace(NULL_NEWTAB_URL, getNewtabUrl()),
-          { headers: { 'content-type': 'text/html' } },
-        );
-      }
-      if (host === 'go') {
-        return new Response('Redirecting…', { status: 204 });
-      }
-      if (host === 'set-engine') {
-        return new Response('Switching search engine…', { status: 204 });
-      }
-      if (host === 'newtab') {
-        try {
-          return new Response(newTabHtml(theme, appearance), { headers: { 'content-type': 'text/html' } });
-        } catch {
-          return new Response('New tab', { status: 200 });
-        }
-      }
-      return net.fetch(request);
+  registerNullProtocolForSession(session.defaultSession);
+  if (!sessionHookRegistered) {
+    sessionHookRegistered = true;
+    app.on('session-created', (ses) => {
+      registerNullProtocolForSession(ses);
     });
-  } catch {
-    /* already registered (e.g. second window boot) */
   }
 }
 
-export function cleanupErrorPages(): void {
+export async function cleanupLegacyInternalPages(): Promise<void> {
   try {
-    const dir = pagesDir();
-    for (const f of fs.readdirSync(dir)) {
-      if (f.startsWith('error-')) {
-        try {
-          fs.unlinkSync(path.join(dir, f));
-        } catch {
-          /* ignore */
-        }
-      }
-    }
+    const dir = path.join(app.getPath('userData'), 'null-pages');
+    await fs.promises.rm(dir, { recursive: true, force: true });
   } catch {
     /* ignore */
   }

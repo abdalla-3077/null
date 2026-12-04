@@ -198,16 +198,41 @@ export function clearFinishedDownloads(): void {
   broadcastDownloads();
 }
 
+export function clearAllDownloads(): void {
+  const inflight = [...activeItems.values()];
+  activeItems.clear();
+  downloads.clear();
+  for (const item of inflight) {
+    try {
+      item.cancel();
+    } catch {
+      /* ignore */
+    }
+  }
+  broadcastDownloads();
+}
+
 export function getDownloads(): DownloadRecord[] {
   return [...downloads.values()];
 }
 
-export function showDownloadInFolder(savePath: string): void {
+function getVerifiedDownloadPath(id: string): string | null {
+  if (typeof id !== 'string' || !id) return null;
+  const rec = downloads.get(id);
+  if (!rec || rec.state !== 'completed' || !rec.savePath) return null;
+  return rec.savePath;
+}
+
+export function showDownloadInFolder(id: string): void {
+  const savePath = getVerifiedDownloadPath(id);
+  if (!savePath) return;
   shell.showItemInFolder(savePath);
 }
 
-export function openDownloadedFile(savePath: string): void {
-  shell.openPath(savePath).then((err) => {
+export function openDownloadedFile(id: string): void {
+  const savePath = getVerifiedDownloadPath(id);
+  if (!savePath) return;
+  void shell.openPath(savePath).then((err) => {
     if (err) {
       const win = getMainWindow();
       if (win) dialog.showErrorBox('Cannot open file', err);
