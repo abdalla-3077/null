@@ -1,6 +1,6 @@
 import { WebContentsView, session } from 'electron';
 import { getMainWindow, getAiPanelBounds, isFullscreen, isModalOpen } from './window-manager';
-import { applyDeviceProfileToView } from './device-profile';
+import { applyDeviceProfileToView, prepareDeviceProfileSession } from './device-profile';
 import { attachPermissionHandlers } from './permissions';
 
 let aiView: WebContentsView | null = null;
@@ -27,6 +27,7 @@ export function openAiPanel(url: string): void {
   const win = getMainWindow();
   if (!win) return;
   if (!aiView) {
+    prepareDeviceProfileSession('null-ai');
     aiView = new WebContentsView({
       webPreferences: {
         contextIsolation: true,
