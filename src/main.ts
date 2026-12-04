@@ -11,6 +11,7 @@ import { cleanupLegacyInternalPages, registerNullProtocol } from './main/null-pr
 import { registerIpc, setPreloadPath } from './main/ipc';
 import { cleanupOnQuit } from './main/privacy-manager';
 import { handleCertificateError } from './main/tab-manager';
+import { syncAppUserAgentFallback } from './main/device-profile';
 
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-attach-webview', (event) => {
@@ -32,6 +33,7 @@ setPreloadPath(PRELOAD_PATH);
 
 function boot(): void {
   void cleanupLegacyInternalPages();
+  syncAppUserAgentFallback();
   registerNullProtocol();
   registerIpc(PRELOAD_PATH);
   const win = createMainWindow(PRELOAD_PATH);

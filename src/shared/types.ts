@@ -134,10 +134,20 @@ export interface AIProvider {
   builtin: boolean;
 }
 
+export interface ClientHintsMeta {
+  brand: string;
+  fullVersionList: string;
+  mobile: '?0' | '?1';
+  platform: string;
+  arch?: string;
+}
+
 export interface DeviceProfile {
   id: DeviceProfileId;
   name: string;
   userAgent: string;
+  /** Chromium Client Hints matching this profile, or null for non-Chromium browsers (Safari). */
+  clientHints: ClientHintsMeta | null;
 }
 
 export interface DownloadItem {
@@ -259,13 +269,21 @@ export const DEFAULT_AI_PROVIDERS: AIProvider[] = [
   { id: 'qwen', name: 'Qwen', url: 'https://chat.qwen.ai/', builtin: true },
 ];
 
+export function defaultDeviceProfileId(): DeviceProfileId {
+  if (typeof process !== 'undefined') {
+    if (process.platform === 'win32') return 'windows';
+    if (process.platform === 'darwin') return 'macos';
+  }
+  return 'linux';
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   setupDone: false,
   tabLayout: 'top',
   theme: 'neutral',
   appearance: 'dark',
   searchEngine: 'google',
-  deviceProfile: 'linux',
+  deviceProfile: defaultDeviceProfileId(),
   homepage: 'null://newtab',
   newTabWallpaper: 'coastal-dusk',
   newTabShowAI: true,

@@ -1,4 +1,4 @@
-import type { SearchEngine, SearchEngineId, AIProvider, DeviceProfile } from './types';
+import type { SearchEngine, SearchEngineId, AIProvider, DeviceProfile, ClientHintsMeta } from './types';
 
 export const SEARCH_ENGINES: Record<SearchEngineId, SearchEngine> = {
   brave: { id: 'brave', name: 'Brave', searchUrl: 'https://search.brave.com/search?q=%s', privacy: 'max', privacyNote: 'Independent index, no profiling' },
@@ -31,45 +31,65 @@ export const BUILTIN_AI_PROVIDERS: AIProvider[] = [
   { id: 'qwen', name: 'Qwen', url: 'https://chat.qwen.ai/', builtin: true },
 ];
 
-const CHROME_VERSION = '144.0.0.0';
+const CHROME_RAW = typeof process !== 'undefined' ? process.versions?.chrome : undefined;
+const CHROME_MAJOR = CHROME_RAW ? CHROME_RAW.split('.')[0] : '152';
+const CHROME_FULL = CHROME_RAW || `${CHROME_MAJOR}.0.0.0`;
+const CHROME_VERSION = `${CHROME_MAJOR}.0.0.0`;
+
+function chromiumHints(platform: string, mobile: '?0' | '?1', arch?: string): ClientHintsMeta {
+  return {
+    brand: `"Not?A_Brand";v="24", "Chromium";v="${CHROME_MAJOR}"`,
+    fullVersionList: `"Not?A_Brand";v="24.0.0.0", "Chromium";v="${CHROME_FULL}"`,
+    mobile,
+    platform: `"${platform}"`,
+    ...(arch ? { arch: `"${arch}"` } : {}),
+  };
+}
 
 export const DEVICE_PROFILES: Record<string, DeviceProfile> = {
   windows: {
     id: 'windows',
     name: 'Windows Desktop',
     userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36`,
+    clientHints: chromiumHints('Windows', '?0', 'x86'),
   },
   macos: {
     id: 'macos',
     name: 'macOS Desktop',
     userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36`,
+    clientHints: chromiumHints('macOS', '?0', 'arm'),
   },
   linux: {
     id: 'linux',
     name: 'Linux Desktop',
     userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36`,
+    clientHints: chromiumHints('Linux', '?0', 'x86'),
   },
   iphone: {
     id: 'iphone',
     name: 'iPhone',
     userAgent:
       'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1',
+    clientHints: null,
   },
   ipad: {
     id: 'ipad',
     name: 'iPad',
     userAgent:
       'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1',
+    clientHints: null,
   },
   'android-phone': {
     id: 'android-phone',
     name: 'Android Phone',
     userAgent: `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Mobile Safari/537.36`,
+    clientHints: chromiumHints('Android', '?1', 'arm'),
   },
   'android-tablet': {
     id: 'android-tablet',
     name: 'Android Tablet',
     userAgent: `Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36`,
+    clientHints: chromiumHints('Android', '?0', 'arm'),
   },
 };
 

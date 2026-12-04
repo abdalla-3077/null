@@ -18,13 +18,15 @@ const PROMPT_KINDS: Record<string, PermissionKind> = {
   'display-capture': 'display-capture',
 };
 
-/** Chrome never prompts for these, and neither do we. */
+/** Chrome never prompts for these, and cross-origin verification frames need storage-access. */
 const ALLOW_SILENTLY = new Set([
   'fullscreen',
   'pointerLock',
   'clipboard-sanitized-write',
   'keyboardLock',
   'background-sync',
+  'storage-access',
+  'top-level-storage-access',
 ]);
 
 const TIMEOUT_MS = 60_000;
@@ -126,9 +128,10 @@ export function attachPermissionHandlers(ses: Electron.Session, tabId: string): 
       });
       emit('browser:permission-request', request);
     });
-    ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) =>
-      decisions.get(decisionKey(requestingOrigin, permission)) ?? false,
-    );
+    ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+      if (ALLOW_SILENTLY.has(permission)) return true;
+      return decisions.get(decisionKey(requestingOrigin, permission)) ?? false;
+    });
   } catch {
     /* session may not support handlers */
   }

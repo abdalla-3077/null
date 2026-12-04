@@ -7,7 +7,8 @@ import {
   setPageFullscreen,
 } from './window-manager';
 import { getAllSettings, getSetting, setSetting } from './settings-store';
-import { DEVICE_PROFILES, NULL_ERROR_PREFIX, NULL_NEWTAB, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, isValidHttpUrl, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
+import { NULL_ERROR_PREFIX, NULL_NEWTAB, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, isValidHttpUrl, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
+import { applyDeviceProfileToView, syncAppUserAgentFallback } from './device-profile';
 import {
   classifySensitiveUrl,
   isHostTrusted,
@@ -333,11 +334,6 @@ function resolveNewTabGoTarget(rawTo: string, engineId: SearchEngineId): string 
   }
   const resolved = resolveInputToUrl(trimmed, engineId);
   return isValidHttpUrl(resolved) ? resolved : null;
-}
-
-function applyUserAgentToView(view: WebContentsView): void {
-  const profile = DEVICE_PROFILES[getSetting('deviceProfile')] ?? DEVICE_PROFILES.linux;
-  view.webContents.setUserAgent(profile.userAgent);
 }
 
 function snapshot(r: TabRecord): TabInfo {
@@ -696,7 +692,7 @@ export function createTab(
   });
   view.webContents.setBackgroundThrottling(false);
   registerNullProtocolForSession(view.webContents.session);
-  applyUserAgentToView(view);
+  applyDeviceProfileToView(view);
   lazyAttachDownload(view.webContents.session);
   attachPermissionHandlers(view.webContents.session, id);
   const record: TabRecord = {
@@ -1011,7 +1007,8 @@ export function openExternal(url: string): void {
 }
 
 export function applyDeviceProfileToAllTabs(): void {
-  for (const r of tabs.values()) applyUserAgentToView(r.view);
+  syncAppUserAgentFallback();
+  for (const r of tabs.values()) applyDeviceProfileToView(r.view);
 }
 
 export function clearClosedTabs(): void {
