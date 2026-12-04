@@ -171,34 +171,36 @@ export function newTabHtml(theme?: unknown, appearance?: unknown, opts?: NewTabO
   const p = palette(t, a);
   const wallpaper = WALLPAPERS.find((item) => item.id === o.wallpaper)?.id ?? 'coastal-dusk';
   const wallpaperImage = wallpaper === 'none' ? '' : wallpaperDataUri(wallpaper);
+  const darkHome = wallpaper !== 'none' || a === 'dark';
   const homeText = wallpaper === 'none' ? p.text : '#fff';
-  const homeMuted = wallpaper === 'none' ? p.muted : 'rgba(255,255,255,.75)';
-  const homeSurface = wallpaper === 'none' ? p.surface : 'rgba(16,20,30,.76)';
-  const homeHover = wallpaper === 'none' ? p.surfaceHover : 'rgba(255,255,255,.14)';
+  const homeMuted = wallpaper === 'none' ? p.muted : 'rgba(255,255,255,.82)';
+  const homeSurface = wallpaper === 'none' ? p.surface : 'rgba(14,18,28,.80)';
+  const homeHover = wallpaper === 'none' ? p.surfaceHover : 'rgba(255,255,255,.15)';
   const homeBorder = wallpaper === 'none' ? p.border : 'rgba(255,255,255,.3)';
   const homeFocus = wallpaper === 'none' ? p.accent : '#fff';
+  const upColor = darkHome ? '#4be096' : '#137333';
+  const downColor = darkHome ? '#ff7b80' : '#b3261e';
   const engine = currentEngine();
   const engineName = SEARCH_ENGINES[engine].name;
-  const engineIcon = ENGINE_ICONS[engine];
   const mod = shortcutModifier();
   const greeting = greetingFor(new Date());
   const tiles = TILES.map(
     (tile) =>
-      `<a class="site" href="null://go?to=${encodeURIComponent(tile.url)}" title="${escapeHtml(tile.name)} — ${escapeHtml(tile.url)}"><span class="site-icon"><img src="${tile.icon}" alt="" draggable="false" loading="eager"></span><span class="site-name">${escapeHtml(tile.name)}</span></a>`,
+      `<li><a class="site" href="null://go?to=${encodeURIComponent(tile.url)}" title="${escapeHtml(tile.url)}"><span class="site-icon"><img src="${tile.icon}" alt="" width="19" height="19" draggable="false" loading="eager"></span><span class="site-name">${escapeHtml(tile.name)}</span></a></li>`,
   ).join('');
-  const engineMenu = SEARCH_ENGINE_ORDER
+  const engineOptions = SEARCH_ENGINE_ORDER
     .map((id) => {
       const active = id === engine;
       const info = SEARCH_ENGINES[id];
-      return `<button type="button" role="option" data-id="${id}" aria-selected="${active}"><img src="${ENGINE_ICONS[id]}" alt=""><span class="nm">${escapeHtml(info.name)}<small>${escapeHtml(PRIVACY_LABEL[info.privacy])}</small></span><span class="tick" aria-hidden="true">✓</span></button>`;
+      return `<option value="${id}" data-name="${escapeHtml(info.name)}"${active ? ' selected' : ''}><img src="${ENGINE_ICONS[id]}" alt="" width="16" height="16"><span class="eng-opt-text"><span class="eng-opt-name">${escapeHtml(info.name)}<span class="visually-hidden"> — </span></span><span class="eng-opt-priv">${escapeHtml(PRIVACY_LABEL[info.privacy])}</span></span></option>`;
     })
     .join('');
   const aiRow =
     o.showAI !== false && o.providers && o.providers.length > 0
-      ? `<nav class="ai" aria-label="AI shortcuts">${o.providers
+      ? `<nav class="ai" aria-label="AI shortcuts"><ul>${o.providers
           .slice(0, 6)
-          .map((pr) => `<a href="null://go?to=${encodeURIComponent(pr.url)}">${escapeHtml(pr.name)}</a>`)
-          .join('')}</nav>`
+          .map((pr) => `<li><a href="null://go?to=${encodeURIComponent(pr.url)}">${escapeHtml(pr.name)}</a></li>`)
+          .join('')}</ul></nav>`
       : '';
   const widgetCity = (o.widgetCity ?? '').trim();
   const showWeather = o.widgetWeather !== false;
@@ -207,148 +209,219 @@ export function newTabHtml(theme?: unknown, appearance?: unknown, opts?: NewTabO
   const dashHtml = showDash
     ? `<section class="dash" aria-label="Today at a glance">${
         showWeather
-          ? `<div class="wcard" aria-label="Weather"><h3>Weather</h3><div class="wtemp" id="wxTemp">--</div><div class="wsub" id="wxSub">Loading…</div><div class="wmeta" id="wxMeta" hidden></div></div>`
+          ? `<div class="wcard" aria-label="Weather"><h2>Weather</h2><div class="wtemp" id="wxTemp">--</div><div class="wsub" id="wxSub">Loading…</div><div class="wmeta" id="wxMeta" hidden></div></div>`
           : ''
       }${
         showCrypto
-          ? `<div class="wcard" aria-label="Crypto prices"><h3>Crypto</h3><div class="crypto" id="cx"><div class="werr">Loading prices…</div></div></div>`
+          ? `<div class="wcard" aria-label="Crypto prices"><h2>Crypto</h2><div class="crypto" id="cx"><div class="werr">Loading prices…</div></div></div>`
           : ''
       }</section>`
     : '';
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="${a}"><title>New Tab</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="${a}"><title>New Tab</title>
 <style>
+:root{color-scheme:${a};accent-color:${p.accent};interpolate-size:allow-keywords;scrollbar-color:${homeBorder} transparent}
 *{box-sizing:border-box}
 ::selection{background:${p.accent};color:#fff}
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:${p.bg}${wallpaperImage ? ` url("${wallpaperImage}") center/cover fixed` : ''};color:${homeText};font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;-webkit-font-smoothing:antialiased;isolation:isolate}
-body:before{content:"";position:fixed;inset:0;z-index:-1;background:${wallpaperImage ? 'linear-gradient(90deg,rgba(7,10,18,.74),rgba(7,10,18,.42) 58%,rgba(7,10,18,.2)),linear-gradient(0deg,rgba(7,10,18,.48),transparent 45%)' : 'none'}}
+.visually-hidden:where(:not(:focus-within,:active)){position:absolute!important;clip-path:inset(50%)!important;overflow:hidden!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;border:0!important;white-space:nowrap!important}
+body{margin:0;min-block-size:100vh;min-block-size:100dvb;display:flex;flex-direction:column;background:${p.bg}${wallpaperImage ? ` url("${wallpaperImage}") center/cover fixed` : ''};color:${homeText};font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;-webkit-font-smoothing:antialiased;isolation:isolate}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:${wallpaperImage ? 'linear-gradient(90deg,rgba(7,10,18,.76),rgba(7,10,18,.44) 58%,rgba(7,10,18,.22)),linear-gradient(0deg,rgba(7,10,18,.5),transparent 45%)' : 'none'}}
 a{color:inherit}
 :focus-visible{outline:2px solid ${homeFocus};outline-offset:3px;border-radius:6px}
-.bar{display:flex;align-items:center;justify-content:space-between;padding:22px 32px;border-bottom:1px solid ${wallpaperImage ? 'rgba(255,255,255,.18)' : p.border};color:${homeText}}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:20px;padding-inline:32px;border-bottom:1px solid ${wallpaperImage ? 'rgba(255,255,255,.18)' : p.border};color:${homeText}}
 .lockup{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:.34em;font-size:12px}
-.lockup svg{display:block}
+.lockup svg{display:block;flex:none}
 .clock{display:flex;align-items:baseline;gap:10px;color:${homeMuted};font-size:12px}
-.clock b{font-size:13px;font-variant-numeric:tabular-nums;color:${homeText};font-weight:600}
-main{flex:1;display:flex;align-items:center;justify-content:flex-start;padding:8vh 8vw 7vh}
-.col{width:100%;max-width:720px}
+.clock time{font-size:13px;font-variant-numeric:tabular-nums;color:${homeText};font-weight:600}
+main{flex:1;display:flex;align-items:center;justify-content:flex-start;padding:8dvb 8vi 7dvb}
+.col{container:home-col / inline-size;inline-size:100%;max-inline-size:720px}
 .greet{margin:0 0 8px;font-size:clamp(34px,4.2vw,54px);font-weight:600;letter-spacing:-.045em;line-height:1.06;color:${homeText};text-shadow:${wallpaperImage ? '0 2px 24px rgba(0,0,0,.2)' : 'none'}}
-.sub{margin:0 0 30px;font-size:14px;color:${homeMuted};line-height:1.5}
+.sub{margin:0 0 28px;font-size:14px;color:${homeMuted};line-height:1.5}
 form.search{display:flex;gap:10px;align-items:stretch}
-.inp{position:relative;z-index:5;flex:1;min-width:0;display:flex;align-items:center;gap:4px;padding:0 7px;border:1px solid ${wallpaperImage ? 'rgba(255,255,255,.36)' : p.border};border-radius:14px;background:${homeSurface};backdrop-filter:blur(18px);box-shadow:0 12px 40px rgba(0,0,0,.18);transition:border-color .18s ease,box-shadow .18s ease}
+.inp{position:relative;flex:1;min-inline-size:0;display:flex;align-items:center;gap:4px;padding-inline:7px;border:1px solid ${wallpaperImage ? 'rgba(255,255,255,.36)' : p.border};border-radius:14px;background:${homeSurface};backdrop-filter:blur(18px);box-shadow:0 12px 40px rgba(0,0,0,.18);transition:border-color .18s ease,box-shadow .18s ease}
 .inp:focus-within{border-color:${homeFocus};box-shadow:0 0 0 3px ${wallpaperImage ? 'rgba(255,255,255,.2)' : p.accentSoft},0 12px 40px rgba(0,0,0,.18)}
-.eng{display:inline-flex;align-items:center;gap:7px;padding:9px;border:0;border-radius:8px;background:transparent;color:${homeMuted};font:inherit;font-size:12px;font-weight:600;cursor:pointer;flex:none}
-.eng:hover{background:${homeHover};color:${homeText}}
-.eng img{width:16px;height:16px;border-radius:50%;background:#fff;display:block}
-.eng .caret{font-size:9px;opacity:.7}
-.inp input{flex:1;min-width:0;padding:14px 7px;border:0;background:transparent;color:${homeText};font:inherit;font-size:15px;outline:none}
+.eng,.eng::picker(select){appearance:base-select}
+.eng{flex:none;display:inline-flex;align-items:center;gap:7px;min-block-size:36px;padding:7px 9px;border:0;border-radius:9px;background:transparent;color:${homeMuted};font:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s ease,color .15s ease}
+.eng:hover,.eng:open{background:${homeHover};color:${homeText}}
+.eng selectedcontent{display:inline-flex;align-items:center;gap:7px;min-inline-size:0}
+.eng selectedcontent .eng-opt-priv{display:none}
+.eng selectedcontent .eng-opt-name{max-inline-size:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eng img,.eng option img{inline-size:16px;block-size:16px;border-radius:50%;background:#fff;display:block;flex:none}
+.eng::picker-icon{font-size:10px;opacity:.75;margin-inline-start:2px}
+.eng::picker(select){min-inline-size:224px;padding:6px;margin-block-start:8px;border:1px solid ${homeBorder};border-radius:14px;background:${wallpaperImage ? 'rgba(14,18,28,.94)' : p.surface};color:${homeText};backdrop-filter:blur(20px);box-shadow:0 20px 48px rgba(0,0,0,.34);opacity:0;transition-property:opacity,transform,display,overlay;transition-duration:.18s;transition-timing-function:ease;transition-behavior:allow-discrete}
+.eng:open::picker(select){opacity:1}
+@starting-style{.eng:open::picker(select){opacity:0}}
+.eng option{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;color:${homeText};font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .12s ease}
+.eng option:hover,.eng option:focus-visible{background:${homeHover}}
+.eng option:checked{background:${wallpaperImage ? 'rgba(255,255,255,.16)' : p.accentSoft};font-weight:700}
+.eng option::checkmark{order:2;margin-inline-start:auto;color:${homeFocus};font-size:12px}
+.eng-opt-text{flex:1;min-inline-size:0;display:flex;flex-direction:column;gap:1px}
+.eng-opt-priv{font-size:10.5px;font-weight:400;color:${homeMuted}}
+.inp input{flex:1;min-inline-size:0;padding:14px 7px;border:0;background:transparent;color:${homeText};font:inherit;font-size:15px;outline:none}
 .inp input::placeholder{color:${homeMuted}}
-.go{padding:0 22px;border:1px solid ${wallpaperImage ? 'rgba(255,255,255,.22)' : p.accent};border-radius:14px;background:${wallpaperImage ? '#fff' : p.accent};color:${wallpaperImage ? '#171920' : '#fff'};font:inherit;font-size:14px;font-weight:700;cursor:pointer;transition:background .18s ease,transform .18s ease}
-.go:hover{background:${wallpaperImage ? '#e9edf4' : p.accentHover};transform:translateY(-1px)}
+.go{min-inline-size:64px;min-block-size:44px;padding-inline:22px;border:1px solid ${wallpaperImage ? 'rgba(255,255,255,.22)' : p.accent};border-radius:14px;background:${wallpaperImage ? '#fff' : p.accent};color:${wallpaperImage ? '#171920' : '#fff'};font:inherit;font-size:14px;font-weight:700;cursor:pointer;transition:background .18s ease}
+.go:hover{background:${wallpaperImage ? '#e9edf4' : p.accentHover}}
 .hints{margin:14px 0 0;font-size:12px;color:${homeMuted}}
 .hints kbd{border:1px solid ${wallpaperImage ? 'rgba(255,255,255,.26)' : p.border};border-radius:5px;padding:1px 6px;font:inherit;font-size:11px;background:${wallpaperImage ? 'rgba(10,14,22,.38)' : p.surface};color:${homeText}}
-.engwrap{position:relative;flex:none}
-.eng[aria-expanded=true]{background:${homeHover};color:${homeText}}
-.eng .caret{transition:transform .15s ease}
-.eng[aria-expanded=true] .caret{transform:rotate(180deg)}
-.engmenu{position:absolute;top:calc(100% + 10px);left:0;z-index:20;min-width:212px;padding:6px;border:1px solid ${homeBorder};border-radius:14px;background:${wallpaperImage ? 'rgba(14,18,28,.92)' : p.surface};backdrop-filter:blur(20px);box-shadow:0 20px 48px rgba(0,0,0,.34)}
-.engmenu[hidden]{display:none}
-.engmenu [role=option]{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:transparent;color:${homeText};font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left}
-.engmenu [role=option]:hover,.engmenu [role=option]:focus-visible{background:${homeHover}}
-.engmenu [role=option] img{width:16px;height:16px;border-radius:50%;background:#fff;display:block;flex:none}
-.engmenu .nm{flex:1;display:flex;flex-direction:column;gap:1px}
-.engmenu .nm small{font-size:10.5px;font-weight:400;color:${homeMuted}}
-.engmenu .tick{opacity:0;font-size:12px;color:${homeFocus}}
-.engmenu [aria-selected=true] .tick{opacity:.9}
-.clear{flex:none;display:flex;align-items:center;justify-content:center;width:26px;height:26px;margin-right:2px;border:0;border-radius:50%;background:transparent;color:${homeMuted};font:inherit;font-size:14px;line-height:1;cursor:pointer}
+.clear{flex:none;display:inline-flex;align-items:center;justify-content:center;min-inline-size:28px;min-block-size:28px;margin-inline-end:2px;border:0;border-radius:50%;background:transparent;color:${homeMuted};font:inherit;font-size:14px;line-height:1;cursor:pointer;transition:background .15s ease,color .15s ease}
 .clear:hover{background:${homeHover};color:${homeText}}
 .clear[hidden]{display:none}
 @keyframes null-nudge{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(2px)}}
-.inp.nudge{border-color:${homeFocus};animation:null-nudge .34s ease}
-.ai{display:flex;flex-wrap:wrap;gap:8px;margin:24px 0 0}
-.ai a{padding:7px 13px;border:1px solid ${homeBorder};border-radius:999px;background:${wallpaperImage ? 'rgba(10,14,22,.28)' : p.surface};backdrop-filter:blur(10px);color:${homeText};text-decoration:none;font-size:12px;font-weight:600;transition:background .15s ease,border-color .15s ease}
+.ai ul{list-style:none;margin:24px 0 0;padding:0;display:flex;flex-wrap:wrap;flex-wrap:balance;gap:8px}
+.ai a{display:inline-flex;align-items:center;min-block-size:32px;padding:6px 13px;border:1px solid ${homeBorder};border-radius:999px;background:${wallpaperImage ? 'rgba(10,14,22,.32)' : p.surface};backdrop-filter:blur(10px);color:${homeText};text-decoration:none;font-size:12px;font-weight:600;transition:background .15s ease,border-color .15s ease}
 .ai a:hover{background:${homeHover};border-color:${wallpaperImage ? 'rgba(255,255,255,.65)' : p.borderStrong}}
-.sites{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:30px 0 0;padding-top:20px;border-top:1px solid ${homeBorder}}
-.site{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 4px;border-radius:12px;text-decoration:none;color:${homeMuted};transition:background .15s ease,color .15s ease,transform .15s ease}
-.site:hover{background:${homeHover};color:${homeText};transform:translateY(-2px)}
-.site-icon{width:40px;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid ${homeBorder};border-radius:12px;background:${wallpaperImage ? 'rgba(10,14,22,.52)' : p.surface};backdrop-filter:blur(12px)}
-.site-icon img{width:19px;height:19px;object-fit:contain;display:block}
-.site-name{font-size:11.5px;font-weight:600;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.sites ul{list-style:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:30px 0 0;padding:20px 0 0;border-top:1px solid ${homeBorder}}
+.site{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 4px;border-radius:12px;text-decoration:none;color:${homeMuted};min-inline-size:0;transition:background .15s ease,color .15s ease}
+.site:hover{background:${homeHover};color:${homeText}}
+.site-icon{inline-size:40px;block-size:40px;display:flex;align-items:center;justify-content:center;border:1px solid ${homeBorder};border-radius:12px;background:${wallpaperImage ? 'rgba(10,14,22,.52)' : p.surface};backdrop-filter:blur(12px)}
+.site-icon img{inline-size:19px;block-size:19px;object-fit:contain;display:block}
+.site-name{inline-size:100%;text-align:center;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .foot{display:flex;align-items:center;justify-content:center;gap:8px;padding:16px;border-top:1px solid ${homeBorder};color:${homeMuted};font-size:12px;text-align:center}
-.foot .dot{width:5px;height:5px;border-radius:50%;background:${wallpaperImage ? '#fff' : p.accent};flex:none}
-.dash{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin:26px 0 0}
-.wcard{border:1px solid ${homeBorder};border-radius:14px;background:${homeSurface};backdrop-filter:blur(18px);padding:14px 16px;min-width:0}
-.wcard h3{margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${homeMuted}}
+.foot .dot{inline-size:5px;block-size:5px;border-radius:50%;background:${wallpaperImage ? '#fff' : p.accent};flex:none}
+.dash{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px;margin:26px 0 0}
+.wcard{contain:layout style paint;border:1px solid ${homeBorder};border-radius:14px;background:${homeSurface};backdrop-filter:blur(18px);padding:14px 16px;min-inline-size:0}
+.wcard h2{margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${homeMuted}}
 .wtemp{font-size:30px;font-weight:600;letter-spacing:-.03em;line-height:1;color:${homeText};font-variant-numeric:tabular-nums}
-.wsub{margin-top:6px;font-size:12.5px;color:${homeText}}
-.wmeta{display:flex;gap:12px;margin-top:8px;font-size:11.5px;color:${homeMuted}}
+.wsub{margin-block-start:6px;font-size:12.5px;color:${homeText};overflow-wrap:anywhere}
+.wmeta{display:flex;flex-wrap:wrap;gap:12px;margin-block-start:8px;font-size:11.5px;color:${homeMuted}}
 .crypto{display:flex;flex-direction:column;gap:6px}
 .cxrow{display:flex;align-items:center;gap:10px;padding:7px 4px;border-radius:9px}
 .cxrow+.cxrow{border-top:1px solid ${homeBorder}}
-.cxicon{width:20px;height:20px;border-radius:50%;flex:none;display:block}
-.cxcoin{font-size:12.5px;font-weight:700;color:${homeText};min-width:38px}
-.cxprice{flex:1;font-size:13px;font-weight:600;color:${homeText};text-align:right;font-variant-numeric:tabular-nums}
-.cxchg{font-size:11.5px;font-weight:700;min-width:62px;text-align:right;font-variant-numeric:tabular-nums}
-.cxchg.up{color:#3dd68c}.cxchg.down{color:#ff6369}
+.cxicon{inline-size:20px;block-size:20px;border-radius:50%;flex:none;display:block}
+.cxcoin{font-size:12.5px;font-weight:700;color:${homeText};min-inline-size:38px}
+.cxprice{flex:1;font-size:13px;font-weight:600;color:${homeText};text-align:end;font-variant-numeric:tabular-nums}
+.cxchg{font-size:11.5px;font-weight:700;min-inline-size:62px;text-align:end;font-variant-numeric:tabular-nums}
+.cxchg.up{color:${upColor}}.cxchg.down{color:${downColor}}
 .werr{font-size:12px;color:${homeMuted}}
-@media(max-width:700px){main{padding:8vh 22px 6vh}.bar{padding:16px 20px}.sites{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:22px}.greet{font-size:34px}.go{padding:0 16px}.clock{gap:6px}.dash{grid-template-columns:1fr}}
-@media(max-width:420px){.clock #date{display:none}.eng{padding:8px 4px}.eng #engName{max-width:70px;overflow:hidden;text-overflow:ellipsis}.hints{line-height:1.9}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@container home-col (inline-size < 520px){.dash{grid-template-columns:minmax(0,1fr)}}
+@container home-col (inline-size < 460px){.sites ul{grid-template-columns:repeat(3,minmax(0,1fr));margin-block-start:22px}.eng selectedcontent .eng-opt-name{max-inline-size:70px}}
+@media(prefers-reduced-motion:no-preference){
+  .eng::picker-icon{transition:transform .2s ease}
+  .eng:open::picker-icon{transform:rotate(180deg)}
+  .eng::picker(select){transform:translateY(-4px)}
+  .eng:open::picker(select){transform:translateY(0)}
+  @starting-style{.eng:open::picker(select){transform:translateY(-4px)}}
+  .go,.site{transition:background .18s ease,color .18s ease,transform .18s ease}
+  .go:hover{transform:translateY(-1px)}
+  .site:hover{transform:translateY(-2px)}
+  .inp.nudge{border-color:${homeFocus};animation:null-nudge .34s ease}
+}
+@media(prefers-reduced-motion:reduce){
+  .eng::picker(select){transition-duration:.1s}
+  .inp.nudge{border-color:${homeFocus}}
+}
+@media(max-width:700px){main{padding:8dvb 22px 6dvb}.bar{padding:16px 20px}.greet{font-size:34px}.go{padding-inline:16px}.clock{gap:6px}}
+@media(max-width:420px){.clock #date{display:none}.eng{padding:7px 4px}.hints{line-height:1.9}}
+@media(forced-colors:active){
+  .inp,.wcard,.site-icon,.ai a,.eng::picker(select),.hints kbd{border:1px solid CanvasText;box-shadow:none}
+  .eng option:checked{outline:2px solid Highlight}
+}
 </style></head><body>
-<header class="bar"><span class="lockup"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="18.5" y1="5.5" x2="5.5" y2="18.5" stroke-linecap="round"/></g></svg>NULL</span><span class="clock"><b id="clock">--:--</b><span id="date"></span></span></header>
+<header class="bar"><span class="lockup"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="18.5" y1="5.5" x2="5.5" y2="18.5" stroke-linecap="round"/></g></svg>NULL</span><span class="clock"><time id="clock">--:--</time><span id="date"></span></span></header>
 <main><div class="col">
 <h1 class="greet" id="greet">${greeting}</h1>
 <p class="sub">This window forgets everything when it closes.</p>
-<form class="search" id="f"><div class="inp"><div class="engwrap"><button type="button" class="eng" id="eng" aria-haspopup="listbox" aria-expanded="false" aria-label="Search engine: ${engineName}. Opens engine menu."><img id="engIcon" src="${engineIcon}" alt=""><span id="engName">${engineName}</span><span class="caret" aria-hidden="true">▾</span></button><div class="engmenu" id="engMenu" role="listbox" aria-label="Choose search engine" hidden>${engineMenu}</div></div><input id="q" placeholder="Search ${engineName} or enter address" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Search ${engineName} or enter address"><button type="button" class="clear" id="clear" aria-label="Clear search" hidden>✕</button></div><button class="go" type="submit">Go</button></form>
+<search><form class="search" id="f" action="null://go" method="GET"><div class="inp"><label class="visually-hidden" for="eng">Search engine</label><select class="eng" id="eng" name="engine"><button type="button"><selectedcontent></selectedcontent></button>${engineOptions}</select><label class="visually-hidden" id="qLabel" for="q">Search ${escapeHtml(engineName)} or enter address</label><input id="q" name="to" type="search" placeholder="Search ${escapeHtml(engineName)} or enter address" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="go"><button type="button" class="clear" id="clear" aria-label="Clear search" hidden>✕</button></div><button class="go" type="submit">Go</button></form></search>
 <p class="hints"><kbd>${mod}</kbd> + <kbd>L</kbd> address &nbsp;&middot;&nbsp; <kbd>${mod}</kbd> + <kbd>T</kbd> new tab &nbsp;&middot;&nbsp; <kbd>${mod}</kbd> + <kbd>F</kbd> find</p>
 ${dashHtml}
 ${aiRow}
-<nav class="sites" aria-label="Quick links">${tiles}</nav>
+<nav class="sites" aria-label="Quick links"><ul>${tiles}</ul></nav>
 </div></main>
 <footer class="foot"><span class="dot" aria-hidden="true"></span>Private session. History, cookies and storage are cleared when Null closes.</footer>
 <script>
-const f=document.getElementById('f'),q=document.getElementById('q');
-const eng=document.getElementById('eng'),menu=document.getElementById('engMenu'),engName=document.getElementById('engName'),engIcon=document.getElementById('engIcon'),clear=document.getElementById('clear');
-const opts=[...menu.querySelectorAll('[role=option]')];
+const f=document.getElementById('f'),q=document.getElementById('q'),qLabel=document.getElementById('qLabel');
+const eng=document.getElementById('eng'),clear=document.getElementById('clear');
 q.focus();
-function setMenu(open){menu.hidden=!open;eng.setAttribute('aria-expanded',String(open));}
-function pick(id){const o=opts.find(x=>x.dataset.id===id);if(!o)return;const nm=o.querySelector('.nm').textContent;engIcon.src=o.querySelector('img').src;engName.textContent=nm;q.placeholder='Search '+nm+' or enter address';eng.setAttribute('aria-label','Search engine: '+nm+'. Opens engine menu.');opts.forEach(x=>x.setAttribute('aria-selected',String(x===o)));setMenu(false);q.focus();location.href='null://set-engine?id='+encodeURIComponent(id);}
-const selected=()=>opts.find(o=>o.getAttribute('aria-selected')==='true')||opts[0];
-eng.addEventListener('click',e=>{e.stopPropagation();setMenu(menu.hidden);});
-eng.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();setMenu(true);selected().focus();}});
-menu.addEventListener('click',e=>e.stopPropagation());
-opts.forEach(o=>o.addEventListener('click',()=>pick(o.dataset.id)));
-document.addEventListener('click',()=>setMenu(false));
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){e.preventDefault();setMenu(false);eng.focus();}});
+eng.addEventListener('change',()=>{
+  const opt=eng.selectedOptions&&eng.selectedOptions[0];
+  const nm=(opt&&opt.dataset.name)||eng.value;
+  const labelText='Search '+nm+' or enter address';
+  q.placeholder=labelText;
+  if(qLabel)qLabel.textContent=labelText;
+  q.focus();
+  location.href='null://set-engine?id='+encodeURIComponent(eng.value);
+});
 function syncClear(){clear.hidden=!q.value;}
 q.addEventListener('input',syncClear);syncClear();
 clear.addEventListener('click',()=>{q.value='';syncClear();q.focus();});
-f.addEventListener('submit',e=>{e.preventDefault();const v=q.value.trim();if(!v){const box=document.querySelector('.inp');box.classList.remove('nudge');void box.offsetWidth;box.classList.add('nudge');q.focus();return;}location.href='null://go?to='+encodeURIComponent(v);});
+f.addEventListener('submit',e=>{
+  e.preventDefault();
+  const v=q.value.trim();
+  if(!v){
+    const box=document.querySelector('.inp');
+    box.classList.remove('nudge');void box.offsetWidth;box.classList.add('nudge');
+    q.focus();return;
+  }
+  location.href='null://go?to='+encodeURIComponent(v);
+});
 const c=document.getElementById('clock'),d=document.getElementById('date'),g=document.getElementById('greet');
-function tick(){try{const n=new Date();c.textContent=n.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});d.textContent=n.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});const h=n.getHours();g.textContent=h<5?'Good night.':h<12?'Good morning.':h<18?'Good afternoon.':'Good evening.';}catch{}}
+function tick(){try{const n=new Date();c.textContent=n.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});c.dateTime=n.toISOString();d.textContent=n.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});const h=n.getHours();g.textContent=h<5?'Good night.':h<12?'Good morning.':h<18?'Good afternoon.':'Good evening.';}catch{}}
 tick();setInterval(tick,30000);
 const NULL_CITY=${JSON.stringify(widgetCity)};
 const NULL_WX=${showWeather ? '1' : '0'},NULL_CX=${showCrypto ? '1' : '0'};
 const NULL_ICONS=${JSON.stringify(CRYPTO_ICONS)};
 function cxIcon(label){return NULL_ICONS[label]||'';}
 function wxCode(code){code=Number(code);if(code===0)return 'Clear sky';if(code===1)return 'Mostly clear';if(code===2)return 'Partly cloudy';if(code===3)return 'Overcast';if(code===45||code===48)return 'Fog';if(code>=51&&code<=57)return 'Drizzle';if(code>=61&&code<=67)return 'Rain';if(code>=71&&code<=77)return 'Snow';if(code>=80&&code<=82)return 'Showers';if(code===95||code===96||code===99)return 'Thunderstorm';return 'Cloudy';}
-async function loadWx(){if(!NULL_WX)return;const t=document.getElementById('wxTemp'),s=document.getElementById('wxSub'),m=document.getElementById('wxMeta');if(!t||!s||!m)return;
-if(!NULL_CITY){s.textContent='Set a city in Settings → General.';return;}
-try{const g=await(await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(NULL_CITY)+'&count=1&language=en&format=json')).json();
-const loc=g&&g.results&&g.results[0];if(!loc){s.textContent='City not found. Check Settings → General.';return;}
-const w=await(await fetch('https://api.open-meteo.com/v1/forecast?latitude='+loc.latitude+'&longitude='+loc.longitude+'&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto')).json();
-const cur=w&&w.current;if(!cur){s.textContent='Weather unavailable.';return;}
-t.textContent=Math.round(cur.temperature_2m)+'°';s.textContent=wxCode(cur.weather_code)+' · '+(loc.name||NULL_CITY)+(loc.country?' '+loc.country:'');m.hidden=false;m.innerHTML='<span>Humidity '+cur.relative_humidity_2m+'%</span><span>Wind '+Math.round(cur.wind_speed_10m)+' km/h</span>';}catch{s.textContent='Weather unavailable offline.';}}
-async function loadCx(){if(!NULL_CX)return;const box=document.getElementById('cx');if(!box)return;
-try{const coins=[['BTCUSDT','BTC'],['ETHUSDT','ETH'],['SOLUSDT','SOL']];let rows='';
-for(const [sym,label] of coins){const r=await(await fetch('https://api.binance.com/api/v3/ticker/24hr?symbol='+sym)).json();const px=Number(r.lastPrice),chg=Number(r.priceChangePercent);
-const fmt=px>=1000?px.toLocaleString('en-US',{maximumFractionDigits:0}):px>=10?px.toLocaleString('en-US',{maximumFractionDigits:2}):String(px);
-rows+='<div class="cxrow"><img class="cxicon" src="'+cxIcon(label)+'" alt=""><span class="cxcoin">'+label+'</span><span class="cxprice">$'+fmt+'</span><span class="cxchg '+(chg>=0?'up':'down')+'">'+(chg>=0?'+':'')+chg.toFixed(2)+'%</span></div>';}
-if(!rows)throw new Error('empty');box.innerHTML=rows;}catch{
-try{const ids=['bitcoin','ethereum','solana'];const q=ids.join(',');const r=await(await fetch('https://api.coingecko.com/api/v3/simple/price?ids='+q+'&vs_currencies=usd&include_24hr_change=true')).json();
-const labels={bitcoin:'BTC',ethereum:'ETH',solana:'SOL'};let rows='';
-for(const id of ids){if(!r[id])continue;const px=Number(r[id].usd),chg=Number(r[id].usd_24h_change||0);
-const fmt=px>=1000?px.toLocaleString('en-US',{maximumFractionDigits:0}):px>=10?px.toLocaleString('en-US',{maximumFractionDigits:2}):String(px);
-rows+='<div class="cxrow"><img class="cxicon" src="'+cxIcon(labels[id])+'" alt=""><span class="cxcoin">'+labels[id]+'</span><span class="cxprice">$'+fmt+'</span><span class="cxchg '+(chg>=0?'up':'down')+'">'+(chg>=0?'+':'')+chg.toFixed(2)+'%</span></div>';}
-if(!rows)throw new Error('empty');box.innerHTML=rows;}catch{box.innerHTML='<div class="werr">Prices unavailable offline.</div>';}}}
+async function loadWx(){
+  if(!NULL_WX)return;
+  const t=document.getElementById('wxTemp'),s=document.getElementById('wxSub'),m=document.getElementById('wxMeta');
+  if(!t||!s||!m)return;
+  if(!NULL_CITY){s.textContent='Set a city in Settings → General.';return;}
+  try{
+    const g=await(await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(NULL_CITY)+'&count=1&language=en&format=json')).json();
+    const loc=g&&g.results&&g.results[0];
+    if(!loc){s.textContent='City not found. Check Settings → General.';return;}
+    const w=await(await fetch('https://api.open-meteo.com/v1/forecast?latitude='+loc.latitude+'&longitude='+loc.longitude+'&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto')).json();
+    const cur=w&&w.current;
+    if(!cur){s.textContent='Weather unavailable.';return;}
+    t.textContent=Math.round(cur.temperature_2m)+'°';
+    s.textContent=wxCode(cur.weather_code)+' · '+(loc.name||NULL_CITY)+(loc.country?' '+loc.country:'');
+    const hum=document.createElement('span');hum.textContent='Humidity '+cur.relative_humidity_2m+'%';
+    const wind=document.createElement('span');wind.textContent='Wind '+Math.round(cur.wind_speed_10m)+' km/h';
+    m.hidden=false;m.replaceChildren(hum,wind);
+  }catch{s.textContent='Weather unavailable offline.';}
+}
+function fmtPrice(px){return px>=1000?px.toLocaleString('en-US',{maximumFractionDigits:0}):px>=10?px.toLocaleString('en-US',{maximumFractionDigits:2}):String(px);}
+function renderCrypto(box,items){
+  const frag=document.createDocumentFragment();
+  for(const item of items){
+    const row=document.createElement('div');row.className='cxrow';
+    const img=document.createElement('img');img.className='cxicon';img.src=cxIcon(item.label);img.alt='';img.width=20;img.height=20;
+    const coin=document.createElement('span');coin.className='cxcoin';coin.textContent=item.label;
+    const price=document.createElement('span');price.className='cxprice';price.textContent='$'+fmtPrice(item.px);
+    const chg=document.createElement('span');chg.className='cxchg '+(item.chg>=0?'up':'down');chg.textContent=(item.chg>=0?'+':'')+item.chg.toFixed(2)+'%';
+    row.append(img,coin,price,chg);
+    frag.appendChild(row);
+  }
+  box.replaceChildren(frag);
+}
+function showCryptoErr(box,msg){const el=document.createElement('div');el.className='werr';el.textContent=msg;box.replaceChildren(el);}
+async function loadCx(){
+  if(!NULL_CX)return;
+  const box=document.getElementById('cx');if(!box)return;
+  try{
+    const coins=[['BTCUSDT','BTC'],['ETHUSDT','ETH'],['SOLUSDT','SOL']];
+    const items=[];
+    for(const [sym,label] of coins){
+      const r=await(await fetch('https://api.binance.com/api/v3/ticker/24hr?symbol='+sym)).json();
+      items.push({label,px:Number(r.lastPrice),chg:Number(r.priceChangePercent)});
+    }
+    if(!items.length)throw new Error('empty');
+    renderCrypto(box,items);
+  }catch{
+    try{
+      const ids=['bitcoin','ethereum','solana'];
+      const r=await(await fetch('https://api.coingecko.com/api/v3/simple/price?ids='+ids.join(',')+'&vs_currencies=usd&include_24hr_change=true')).json();
+      const labels={bitcoin:'BTC',ethereum:'ETH',solana:'SOL'};
+      const items=[];
+      for(const id of ids){
+        if(!r[id])continue;
+        items.push({label:labels[id],px:Number(r[id].usd),chg:Number(r[id].usd_24h_change||0)});
+      }
+      if(!items.length)throw new Error('empty');
+      renderCrypto(box,items);
+    }catch{showCryptoErr(box,'Prices unavailable offline.');}
+  }
+}
 loadWx();loadCx();setInterval(()=>{loadWx();loadCx();},600000);
 </script></body></html>`;
 }
