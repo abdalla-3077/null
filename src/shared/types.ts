@@ -142,12 +142,40 @@ export interface ClientHintsMeta {
   arch?: string;
 }
 
+export interface UserAgentDataBrand {
+  brand: string;
+  version: string;
+}
+
+export interface UserAgentDataMeta {
+  brands: UserAgentDataBrand[];
+  fullVersionList: UserAgentDataBrand[];
+  mobile: boolean;
+  platform: string;
+  platformVersion: string;
+  architecture: string;
+  bitness: string;
+  model: string;
+  wow64: boolean;
+  fullVersion: string;
+}
+
 export interface DeviceProfile {
   id: DeviceProfileId;
   name: string;
   userAgent: string;
   /** Chromium Client Hints matching this profile, or null for non-Chromium browsers (Safari). */
   clientHints: ClientHintsMeta | null;
+  /** navigator.platform value for this profile. */
+  platform: string;
+  /** navigator.userAgentData values matching this profile, or null for non-Chromium browsers. */
+  userAgentData: UserAgentDataMeta | null;
+}
+
+export interface ProfilePatch {
+  userAgent: string;
+  platform: string;
+  userAgentData: UserAgentDataMeta | null;
 }
 
 export interface DownloadItem {

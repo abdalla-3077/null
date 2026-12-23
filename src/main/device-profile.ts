@@ -1,6 +1,8 @@
+import path from 'node:path';
 import { app, session, type Session, type WebContentsView } from 'electron';
 import { DEVICE_PROFILES } from '../shared/config';
-import { defaultDeviceProfileId, type ClientHintsMeta, type DeviceProfile } from '../shared/types';
+import { buildProfilePatchScript } from '../shared/profile-patch';
+import { defaultDeviceProfileId, type ClientHintsMeta, type DeviceProfile, type ProfilePatch } from '../shared/types';
 import { getSetting } from './settings-store';
 
 const ACCEPT_LANGUAGES = 'en-US,en';
@@ -102,6 +104,20 @@ export function prepareDeviceProfileSession(partition: string): Session {
   return ses;
 }
 
+/** Payload the tab preload uses to patch the page-visible identity. */
+export function getActiveProfilePatch(): ProfilePatch {
+  const profile = getActiveDeviceProfile();
+  return {
+    userAgent: profile.userAgent,
+    platform: profile.platform,
+    userAgentData: profile.userAgentData,
+  };
+}
+
+export function tabPreloadPath(): string {
+  return path.join(__dirname, 'tab-preload.js');
+}
+
 /** Applies the active device profile to both the WebContents and its Session. */
 export function applyDeviceProfileToView(view: WebContentsView): void {
   const profile = getActiveDeviceProfile();
@@ -116,4 +132,12 @@ export function applyDeviceProfileToView(view: WebContentsView): void {
     /* ignore */
   }
   attachSessionHeaderHook(view.webContents.session);
+  try {
+    const script = buildProfilePatchScript(getActiveProfilePatch());
+    for (const frame of view.webContents.mainFrame.framesInSubtree) {
+      void frame.executeJavaScript(script, false).catch(() => undefined);
+    }
+  } catch {
+    /* ignore */
+  }
 }

@@ -1,4 +1,12 @@
-import type { SearchEngine, SearchEngineId, AIProvider, DeviceProfile, ClientHintsMeta } from './types';
+import type {
+  SearchEngine,
+  SearchEngineId,
+  AIProvider,
+  DeviceProfile,
+  ClientHintsMeta,
+  UserAgentDataBrand,
+  UserAgentDataMeta,
+} from './types';
 
 export const SEARCH_ENGINES: Record<SearchEngineId, SearchEngine> = {
   brave: { id: 'brave', name: 'Brave', searchUrl: 'https://search.brave.com/search?q=%s', privacy: 'max', privacyNote: 'Independent index, no profiling' },
@@ -36,14 +44,62 @@ const CHROME_MAJOR = CHROME_RAW ? CHROME_RAW.split('.')[0] : '152';
 const CHROME_FULL = CHROME_RAW || `${CHROME_MAJOR}.0.0.0`;
 const CHROME_VERSION = `${CHROME_MAJOR}.0.0.0`;
 
-function chromiumHints(platform: string, mobile: '?0' | '?1', arch?: string): ClientHintsMeta {
-  return {
-    brand: `"Not?A_Brand";v="24", "Chromium";v="${CHROME_MAJOR}"`,
-    fullVersionList: `"Not?A_Brand";v="24.0.0.0", "Chromium";v="${CHROME_FULL}"`,
-    mobile,
-    platform: `"${platform}"`,
-    ...(arch ? { arch: `"${arch}"` } : {}),
+const GREASE_BRAND = 'Not?A_Brand';
+const GREASE_VERSION = '24';
+
+function chromeBrands(): UserAgentDataBrand[] {
+  return [
+    { brand: 'Google Chrome', version: CHROME_MAJOR },
+    { brand: 'Chromium', version: CHROME_MAJOR },
+    { brand: GREASE_BRAND, version: GREASE_VERSION },
+  ];
+}
+
+function chromeFullVersionList(): UserAgentDataBrand[] {
+  return [
+    { brand: 'Google Chrome', version: CHROME_FULL },
+    { brand: 'Chromium', version: CHROME_FULL },
+    { brand: GREASE_BRAND, version: `${GREASE_VERSION}.0.0.0` },
+  ];
+}
+
+function headerBrandList(items: UserAgentDataBrand[]): string {
+  return items.map((item) => `"${item.brand}";v="${item.version}"`).join(', ');
+}
+
+interface ChromiumProfileOptions {
+  platformName: string;
+  jsPlatform: string;
+  platformVersion: string;
+  mobile: boolean;
+  arch: string;
+  bitness: string;
+  model?: string;
+}
+
+function chromiumProfile(options: ChromiumProfileOptions): Pick<DeviceProfile, 'clientHints' | 'platform' | 'userAgentData'> {
+  const brands = chromeBrands();
+  const fullVersionList = chromeFullVersionList();
+  const clientHints: ClientHintsMeta = {
+    brand: headerBrandList(brands),
+    fullVersionList: headerBrandList(fullVersionList),
+    mobile: options.mobile ? '?1' : '?0',
+    platform: `"${options.platformName}"`,
+    ...(options.arch ? { arch: `"${options.arch}"` } : {}),
   };
+  const userAgentData: UserAgentDataMeta = {
+    brands,
+    fullVersionList,
+    mobile: options.mobile,
+    platform: options.platformName,
+    platformVersion: options.platformVersion,
+    architecture: options.arch,
+    bitness: options.bitness,
+    model: options.model ?? '',
+    wow64: false,
+    fullVersion: CHROME_FULL,
+  };
+  return { clientHints, platform: options.jsPlatform, userAgentData };
 }
 
 export const DEVICE_PROFILES: Record<string, DeviceProfile> = {
@@ -51,19 +107,40 @@ export const DEVICE_PROFILES: Record<string, DeviceProfile> = {
     id: 'windows',
     name: 'Windows Desktop',
     userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36`,
-    clientHints: chromiumHints('Windows', '?0', 'x86'),
+    ...chromiumProfile({
+      platformName: 'Windows',
+      jsPlatform: 'Win32',
+      platformVersion: '15.0.0',
+      mobile: false,
+      arch: 'x86',
+      bitness: '64',
+    }),
   },
   macos: {
     id: 'macos',
     name: 'macOS Desktop',
     userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36`,
-    clientHints: chromiumHints('macOS', '?0', 'arm'),
+    ...chromiumProfile({
+      platformName: 'macOS',
+      jsPlatform: 'MacIntel',
+      platformVersion: '14.5.0',
+      mobile: false,
+      arch: 'arm',
+      bitness: '64',
+    }),
   },
   linux: {
     id: 'linux',
     name: 'Linux Desktop',
     userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36`,
-    clientHints: chromiumHints('Linux', '?0', 'x86'),
+    ...chromiumProfile({
+      platformName: 'Linux',
+      jsPlatform: 'Linux x86_64',
+      platformVersion: '6.8.0',
+      mobile: false,
+      arch: 'x86',
+      bitness: '64',
+    }),
   },
   iphone: {
     id: 'iphone',
@@ -71,6 +148,8 @@ export const DEVICE_PROFILES: Record<string, DeviceProfile> = {
     userAgent:
       'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1',
     clientHints: null,
+    platform: 'iPhone',
+    userAgentData: null,
   },
   ipad: {
     id: 'ipad',
@@ -78,18 +157,36 @@ export const DEVICE_PROFILES: Record<string, DeviceProfile> = {
     userAgent:
       'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1',
     clientHints: null,
+    platform: 'iPad',
+    userAgentData: null,
   },
   'android-phone': {
     id: 'android-phone',
     name: 'Android Phone',
     userAgent: `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Mobile Safari/537.36`,
-    clientHints: chromiumHints('Android', '?1', 'arm'),
+    ...chromiumProfile({
+      platformName: 'Android',
+      jsPlatform: 'Linux armv8l',
+      platformVersion: '14.0.0',
+      mobile: true,
+      arch: 'arm',
+      bitness: '64',
+      model: 'Pixel 8',
+    }),
   },
   'android-tablet': {
     id: 'android-tablet',
     name: 'Android Tablet',
     userAgent: `Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36`,
-    clientHints: chromiumHints('Android', '?0', 'arm'),
+    ...chromiumProfile({
+      platformName: 'Android',
+      jsPlatform: 'Linux armv8l',
+      platformVersion: '14.0.0',
+      mobile: false,
+      arch: 'arm',
+      bitness: '64',
+      model: 'Pixel Tablet',
+    }),
   },
 };
 

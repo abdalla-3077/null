@@ -8,7 +8,7 @@ import {
 } from './window-manager';
 import { getAllSettings, getSetting, setSetting } from './settings-store';
 import { NULL_ERROR_PREFIX, NULL_NEWTAB, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, isValidHttpUrl, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
-import { applyDeviceProfileToView, prepareDeviceProfileSession, syncAppUserAgentFallback } from './device-profile';
+import { applyDeviceProfileToView, prepareDeviceProfileSession, syncAppUserAgentFallback, tabPreloadPath } from './device-profile';
 import {
   classifySensitiveUrl,
   isHostTrusted,
@@ -689,6 +689,10 @@ export function createTab(
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // Preload must run in subframes too so cross-origin iframes get the
+      // same navigator/UA-CH identity as the top frame (page stays sandboxed).
+      nodeIntegrationInSubFrames: true,
+      preload: tabPreloadPath(),
       partition,
       backgroundThrottling: false,
     },

@@ -1,6 +1,6 @@
 import { WebContentsView, session } from 'electron';
 import { getMainWindow, getAiPanelBounds, isFullscreen, isModalOpen } from './window-manager';
-import { applyDeviceProfileToView, prepareDeviceProfileSession } from './device-profile';
+import { applyDeviceProfileToView, prepareDeviceProfileSession, tabPreloadPath } from './device-profile';
 import { attachPermissionHandlers } from './permissions';
 
 let aiView: WebContentsView | null = null;
@@ -33,6 +33,9 @@ export function openAiPanel(url: string): void {
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
+        // Same as tabs: keep the JS identity consistent in every subframe.
+        nodeIntegrationInSubFrames: true,
+        preload: tabPreloadPath(),
         partition: 'null-ai',
       },
     });

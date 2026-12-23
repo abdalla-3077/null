@@ -84,7 +84,7 @@ import { attachDownloadHandler } from '../download-manager';
 import { getAllSettings, getSetting, setSetting } from '../settings-store';
 import { fetchSiteImage, fetchSiteResource, inspectTab, setTabDevToolsOpen } from '../site-inspector';
 import { isValidHttpUrl } from '../../shared/config';
-import { getActiveDeviceProfile } from '../device-profile';
+import { getActiveDeviceProfile, getActiveProfilePatch } from '../device-profile';
 import type { AppSettings, SiteResourceKind } from '../../shared/types';
 
 function senderWindow(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
@@ -106,6 +106,10 @@ export function registerIpc(preloadPath: string): void {
   setDownloadsClearer(clearAllDownloads);
   setSessionEmitter(broadcast);
   setPermissionEmitter(broadcast);
+  ipcMain.removeAllListeners('null:profile:get');
+  ipcMain.on('null:profile:get', (event) => {
+    event.returnValue = getActiveProfilePatch();
+  });
   onRelayoutNeeded(() => {
     layoutTabViews();
     layoutAiPanel();
