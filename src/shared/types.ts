@@ -258,6 +258,7 @@ export interface AppSettings {
   appearance: AppearanceMode;
   searchEngine: SearchEngineId;
   deviceProfile: DeviceProfileId;
+  deviceProfileMigrated: boolean;
   homepage: string;
   newTabWallpaper: WallpaperId;
   newTabShowAI: boolean;
@@ -312,6 +313,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   appearance: 'dark',
   searchEngine: 'google',
   deviceProfile: defaultDeviceProfileId(),
+  deviceProfileMigrated: false,
   homepage: 'null://newtab',
   newTabWallpaper: 'coastal-dusk',
   newTabShowAI: true,

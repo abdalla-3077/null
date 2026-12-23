@@ -2,8 +2,8 @@ import path from 'node:path';
 import { app, session, type Session, type WebContentsView } from 'electron';
 import { DEVICE_PROFILES } from '../shared/config';
 import { buildProfilePatchScript } from '../shared/profile-patch';
-import { defaultDeviceProfileId, type ClientHintsMeta, type DeviceProfile, type ProfilePatch } from '../shared/types';
-import { getSetting } from './settings-store';
+import { defaultDeviceProfileId, type ClientHintsMeta, type DeviceProfile, type DeviceProfileId, type ProfilePatch } from '../shared/types';
+import { getSetting, setSetting } from './settings-store';
 
 const ACCEPT_LANGUAGES = 'en-US,en';
 const attachedSessions = new WeakSet<Session>();
@@ -12,6 +12,27 @@ const attachedSessions = new WeakSet<Session>();
 export function getActiveDeviceProfile(): DeviceProfile {
   const id = getSetting('deviceProfile');
   return DEVICE_PROFILES[id] ?? DEVICE_PROFILES[defaultDeviceProfileId()] ?? DEVICE_PROFILES.linux;
+}
+
+/**
+ * Older builds hard-coded the Linux profile for everyone. A desktop OS
+ * profile that does not match the real host creates a UA/Client-Hints/JS
+ * platform contradiction that breaks Cloudflare Turnstile and similar checks.
+ * Migrate mismatched desktop selections once; users can still opt in again.
+ */
+export function migrateDeviceProfile(): void {
+  try {
+    if (getSetting('deviceProfileMigrated')) return;
+    const host = defaultDeviceProfileId();
+    const current = getSetting('deviceProfile');
+    const desktopProfiles: DeviceProfileId[] = ['windows', 'macos', 'linux'];
+    if (desktopProfiles.includes(current) && current !== host) {
+      setSetting('deviceProfile', host);
+    }
+    setSetting('deviceProfileMigrated', true);
+  } catch {
+    /* settings unavailable */
+  }
 }
 
 /** Keeps Electron's global fallback UA free of app/Electron brand tokens. */
