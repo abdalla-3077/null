@@ -15,6 +15,9 @@ export function setSetting<K extends keyof AppSettings>(key: K, value: AppSettin
   store.set(key, value);
 }
 
-export function resetSettings(): void {
-  store.clear();
+/** Restores the given preference keys to their defaults without touching internal flags. */
+export function resetSettings(keys: readonly (keyof AppSettings)[]): void {
+  for (const key of keys) {
+    store.set(key, DEFAULT_SETTINGS[key]);
+  }
 }

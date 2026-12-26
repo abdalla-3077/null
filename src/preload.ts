@@ -197,6 +197,7 @@ const browser = {
       'shortcut:prev-tab',
       'shortcut:find',
       'shortcut:clear-data',
+      'shortcut:open-settings',
     ];
     const fns = channels.map((c) => {
       const fn = (): void => cb(c);
@@ -212,12 +213,19 @@ const browser = {
     ipcRenderer.on('browser:emergency-done', fn);
     return () => ipcRenderer.removeListener('browser:emergency-done', fn);
   },
+  onOpenSettings: (cb: (target: { section?: string; setting?: string }) => void): (() => void) => {
+    const fn = (_e: unknown, target: { section?: string; setting?: string } | undefined) => cb(target ?? {});
+    ipcRenderer.on('browser:open-settings', fn as never);
+    return () => ipcRenderer.removeListener('browser:open-settings', fn as never);
+  },
 };
 
 const settings = {
   getAll: (): Promise<AppSettings> => ipcRenderer.invoke('settings:get-all'),
   set: <K extends keyof AppSettings>(key: K, value: AppSettings[K]): Promise<AppSettings> =>
     ipcRenderer.invoke('settings:set', key, value),
+  reset: (keys: (keyof AppSettings)[]): Promise<AppSettings> =>
+    ipcRenderer.invoke('settings:reset', keys),
 };
 
 export type NullBrowserApi = typeof browser;

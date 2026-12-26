@@ -129,7 +129,7 @@ export function Toolbar({ addressRef }: { addressRef: React.RefObject<HTMLInputE
         <Icon name="download" />
         {activeCount > 0 && <span className="dl-badge">{activeCount}</span>}
       </button>
-      <button className="icon-btn" title="Settings" aria-label="Open settings" onClick={() => setUI({ settingsOpen: true })}>
+      <button className="icon-btn" title="Settings" aria-label="Open settings" onClick={() => useUIStore.getState().openSettings()}>
         <Icon name="settings" />
       </button>
       <button

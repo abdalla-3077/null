@@ -79,9 +79,9 @@ export function EnginePrivacyBanner(): React.ReactElement | null {
       </button>
       <button
         className="engine-banner-link"
-        onClick={() => useUIStore.getState().set({ settingsOpen: true })}
+        onClick={() => useUIStore.getState().openSettings({ section: 'search', setting: 'googlePrivacyBanner' })}
       >
-        Privacy settings
+        Search privacy
       </button>
     </div>
   );

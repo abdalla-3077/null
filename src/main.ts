@@ -60,6 +60,8 @@ function buildAppMenu(): void {
         { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => send('shortcut:new-window') },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => send('shortcut:close-tab') },
         { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('shortcut:reopen-tab') },
+        { type: 'separator' },
+        { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => send('shortcut:open-settings') },
       ],
     },
     {

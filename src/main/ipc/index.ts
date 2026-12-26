@@ -81,11 +81,61 @@ import { createMainWindow, getAllWindows, getMainWindow, isFullscreen, onFullscr
 import { setDownloadAttacher } from '../tab-manager';
 import { setAiDownloadAttacher } from '../ai-panel-manager';
 import { attachDownloadHandler } from '../download-manager';
-import { getAllSettings, getSetting, setSetting } from '../settings-store';
+import { getAllSettings, getSetting, resetSettings, setSetting } from '../settings-store';
 import { fetchSiteImage, fetchSiteResource, inspectTab, setTabDevToolsOpen } from '../site-inspector';
 import { isValidHttpUrl } from '../../shared/config';
 import { getActiveDeviceProfile, getActiveProfilePatch } from '../device-profile';
-import type { AppSettings, SiteResourceKind } from '../../shared/types';
+import { DEFAULT_SETTINGS, type AppSettings, type SiteResourceKind } from '../../shared/types';
+
+/** Internal/bookkeeping keys that reset-to-defaults must never touch. */
+const PRESERVED_ON_RESET = new Set<keyof AppSettings>([
+  'setupDone',
+  'deviceProfileMigrated',
+  'aiPanelOpen',
+  'aiActiveProvider',
+]);
+
+const NEW_TAB_REFRESH_KEYS = new Set<keyof AppSettings>([
+  'theme',
+  'appearance',
+  'aiProviders',
+  'newTabShowAI',
+  'newTabWallpaper',
+  'searchEngine',
+  'widgetCity',
+  'widgetWeather',
+  'widgetCrypto',
+]);
+
+function applySettingSideEffects(keys: (keyof AppSettings)[]): void {
+  if (keys.some((key) => NEW_TAB_REFRESH_KEYS.has(key))) {
+    try {
+      refreshNewTabPages();
+    } catch {
+      /* ignore */
+    }
+  }
+  if (keys.includes('darkReader')) applyDarkReaderToAllTabs();
+  if (keys.includes('youtubeTheme') || keys.includes('googleTheme')) applySiteThemesToAllTabs();
+  if (keys.includes('deviceProfile')) {
+    applyDeviceProfileToAllTabs();
+    applyDeviceProfileToAiPanel();
+  }
+  if (keys.includes('aiPanelOpen')) {
+    if (getSetting('aiPanelOpen')) {
+      const providers = getSetting('aiProviders');
+      const active = providers.find((p) => p.id === getSetting('aiActiveProvider')) ?? providers[0];
+      if (active) openAiPanel(active.url);
+    } else {
+      closeAiPanel();
+    }
+    layoutTabViews();
+  }
+  if (keys.includes('aiPanelWidth') || keys.includes('aiActiveProvider')) {
+    layoutAiPanel();
+    layoutTabViews();
+  }
+}
 
 function senderWindow(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
   return BrowserWindow.fromWebContents(event.sender);
@@ -131,33 +181,22 @@ export function registerIpc(preloadPath: string): void {
     }
     setSetting(key, value as never);
     broadcast('settings:changed', getAllSettings());
-    if (key === 'theme' || key === 'appearance' || key === 'aiProviders' || key === 'newTabShowAI' || key === 'newTabWallpaper' || key === 'searchEngine' || key === 'widgetCity' || key === 'widgetWeather' || key === 'widgetCrypto') {
-      try {
-        refreshNewTabPages();
-      } catch {
-        /* ignore */
-      }
+    applySettingSideEffects([key]);
+    return getAllSettings();
+  });
+
+  ipcMain.handle('settings:reset', (_e, keys: unknown) => {
+    if (!Array.isArray(keys)) throw new Error('Invalid reset keys');
+    const target: (keyof AppSettings)[] = [];
+    for (const candidate of keys) {
+      if (typeof candidate !== 'string') throw new Error('Invalid reset key');
+      if (PRESERVED_ON_RESET.has(candidate as keyof AppSettings)) continue;
+      if (!(candidate in DEFAULT_SETTINGS)) throw new Error(`Unknown setting: ${candidate}`);
+      target.push(candidate as keyof AppSettings);
     }
-    if (key === 'darkReader') applyDarkReaderToAllTabs();
-    if (key === 'youtubeTheme' || key === 'googleTheme') applySiteThemesToAllTabs();
-    if (key === 'deviceProfile') {
-      applyDeviceProfileToAllTabs();
-      applyDeviceProfileToAiPanel();
-    }
-    if (key === 'aiPanelOpen') {
-      if (value) {
-        const providers = getSetting('aiProviders');
-        const active = providers.find((p) => p.id === getSetting('aiActiveProvider')) ?? providers[0];
-        if (active) openAiPanel(active.url);
-      } else {
-        closeAiPanel();
-      }
-      layoutTabViews();
-    }
-    if (key === 'aiPanelWidth' || key === 'aiActiveProvider') {
-      layoutAiPanel();
-      layoutTabViews();
-    }
+    resetSettings(target);
+    broadcast('settings:changed', getAllSettings());
+    applySettingSideEffects(target);
     return getAllSettings();
   });
 

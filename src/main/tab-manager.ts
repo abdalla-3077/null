@@ -7,7 +7,7 @@ import {
   setPageFullscreen,
 } from './window-manager';
 import { getAllSettings, getSetting, setSetting } from './settings-store';
-import { NULL_ERROR_PREFIX, NULL_NEWTAB, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, isValidHttpUrl, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
+import { NULL_ERROR_PREFIX, NULL_NEWTAB, NULL_SETTINGS, SEARCH_ENGINES, isInsecureHttpUrl, isLocalNetworkInput, isValidHttpUrl, resolveInputToUrl, translateUrl, isTranslatedUrl } from '../shared/config';
 import { applyDeviceProfileToView, prepareDeviceProfileSession, syncAppUserAgentFallback, tabPreloadPath } from './device-profile';
 import {
   classifySensitiveUrl,
@@ -324,6 +324,22 @@ export function approveCertificate(tabId: string, url: string): void {
   approved.add(pending.fingerprint);
   pendingCertByTab.delete(tabId);
   navigateTabConfirmed(tabId, pending.url);
+}
+
+/** `null://settings[?section=…&setting=…][#section]` opens the Settings dialog instead of a page. */
+function parseSettingsTarget(raw: string): { section?: string; setting?: string } | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'null:' || parsed.hostname !== 'settings') return null;
+    const section = parsed.searchParams.get('section') ?? parsed.hash.replace(/^#/, '') ?? undefined;
+    const setting = parsed.searchParams.get('setting') ?? undefined;
+    const target: { section?: string; setting?: string } = {};
+    if (section && /^[a-z0-9-]+$/i.test(section)) target.section = section;
+    if (setting && /^[a-zA-Z0-9-]+$/.test(setting)) target.setting = setting;
+    return target;
+  } catch {
+    return null;
+  }
 }
 
 function resolveNewTabGoTarget(rawTo: string, engineId: SearchEngineId): string | null {
@@ -660,6 +676,11 @@ export function createTab(
         ? resolveInputToUrl(rawUrl, getSetting('searchEngine'))
         : rawUrl
       : NULL_NEWTAB;
+  const settingsTarget = initialUrl.toLowerCase().startsWith(NULL_SETTINGS) ? parseSettingsTarget(initialUrl) : null;
+  if (settingsTarget) {
+    emit('browser:open-settings', settingsTarget);
+    initialUrl = NULL_NEWTAB;
+  }
   let upgradeFallback: string | null = null;
   const upgradedInitial = upgradeUrl(initialUrl);
   if (upgradedInitial !== initialUrl) {
@@ -830,7 +851,12 @@ export function reopenClosedTab(): string | null {
 export function navigateTab(id: string, input: string, options?: { skipUpgrade?: boolean }): void {
   const record = tabs.get(id);
   if (!record) return;
-  const resolved = resolveInputToUrl(input, getSetting('searchEngine'));
+  let resolved = resolveInputToUrl(input, getSetting('searchEngine'));
+  const settingsTarget = resolved.toLowerCase().startsWith(NULL_SETTINGS) ? parseSettingsTarget(resolved) : null;
+  if (settingsTarget) {
+    emit('browser:open-settings', settingsTarget);
+    resolved = NULL_NEWTAB;
+  }
   const skipUpgrade = options?.skipUpgrade || record.failedUpgrades.has(resolved);
   const upgraded = skipUpgrade ? resolved : upgradeUrl(resolved);
   record.upgradeFallback = null;

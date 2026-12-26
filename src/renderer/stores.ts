@@ -71,6 +71,8 @@ export const useFindStore = create<FindState>((set) => ({
 
 interface UIState {
   settingsOpen: boolean;
+  settingsSection: string | null;
+  settingsSetting: string | null;
   emergencyConfirmOpen: boolean;
   devToolsOpen: boolean;
   historyOpen: boolean;
@@ -91,11 +93,14 @@ interface UIState {
     selectionText: string;
     isEditable: boolean;
   } | null;
+  openSettings: (target?: { section?: string; setting?: string }) => void;
   set: (p: Partial<UIState>) => void;
 }
 
 export const useUIStore = create<UIState>((set) => ({
   settingsOpen: false,
+  settingsSection: null,
+  settingsSetting: null,
   emergencyConfirmOpen: false,
   devToolsOpen: false,
   historyOpen: false,
@@ -108,6 +113,12 @@ export const useUIStore = create<UIState>((set) => ({
   sensitiveWarning: null,
   permission: null,
   ctxMenu: null,
+  openSettings: (target) =>
+    set({
+      settingsOpen: true,
+      settingsSection: target?.section ?? null,
+      settingsSetting: target?.setting ?? null,
+    }),
   set: (p) => set(p),
 }));
 

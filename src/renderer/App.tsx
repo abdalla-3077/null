@@ -225,7 +225,7 @@ export function App(): React.ReactElement {
           void b.findStop(activeId);
           useFindStore.getState().set({ open: false, query: '', result: null });
         } else if (useDownloadStore.getState().open) useDownloadStore.getState().setOpen(false);
-        else if (ui.settingsOpen) ui.set({ settingsOpen: false });
+        else if (ui.settingsOpen) ui.set({ settingsOpen: false, settingsSection: null, settingsSetting: null });
         else if (ui.emergencyConfirmOpen) ui.set({ emergencyConfirmOpen: false });
         else if (ui.devToolsOpen) ui.set({ devToolsOpen: false });
         else if (ui.insecureWarning) ui.set({ insecureWarning: null });
@@ -282,7 +282,10 @@ export function App(): React.ReactElement {
       } else if (c === 'shortcut:reload' && activeId) void b.reload(activeId);
       else if (c === 'shortcut:hard-reload' && activeId) void b.reload(activeId, true);
       else if (c === 'shortcut:fullscreen') void b.getFullscreen().then((value) => b.setWindowFullscreen(!value)).catch(() => undefined);
-      else if (c === 'shortcut:find') useFindStore.getState().set({ open: true });
+      else if (c === 'shortcut:find') {
+        if (useUIStore.getState().settingsOpen) window.dispatchEvent(new Event('null-focus-settings-search'));
+        else useFindStore.getState().set({ open: true });
+      }
       else if (c === 'shortcut:clear-data') void b.clearSession();
       else if ((c === 'shortcut:next-tab' || c === 'shortcut:prev-tab') && st.tabs.length > 1) {
         const i = st.tabs.findIndex((t) => t.id === activeId);
@@ -304,7 +307,10 @@ export function App(): React.ReactElement {
       } else if (c === 'shortcut:reload' && activeId) void b.reload(activeId);
       else if (c === 'shortcut:hard-reload' && activeId) void b.reload(activeId, true);
       else if (c === 'shortcut:fullscreen') void b.getFullscreen().then((value) => b.setWindowFullscreen(!value)).catch(() => undefined);
-      else if (c === 'shortcut:find') useFindStore.getState().set({ open: true });
+      else if (c === 'shortcut:find') {
+        if (useUIStore.getState().settingsOpen) window.dispatchEvent(new Event('null-focus-settings-search'));
+        else useFindStore.getState().set({ open: true });
+      }
       else if (c === 'shortcut:clear-data') void b.clearSession();
       else if ((c === 'shortcut:next-tab' || c === 'shortcut:prev-tab') && st.tabs.length > 1) {
         const i = st.tabs.findIndex((t) => t.id === activeId);

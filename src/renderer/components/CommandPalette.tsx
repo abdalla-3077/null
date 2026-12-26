@@ -1,6 +1,7 @@
 import React from 'react';
-import { useDownloadStore, useFindStore, useSessionStore, useTabStore, useUIStore } from '../stores';
+import { useDownloadStore, useFindStore, useSessionStore, useSettingsStore, useTabStore, useUIStore } from '../stores';
 import { Icon, type IconName } from './icons';
+import { SETTINGS_SECTIONS } from './SettingsPage';
 
 interface PaletteItem {
   id: string;
@@ -47,7 +48,7 @@ export function CommandPalette(): React.ReactElement | null {
     if (mode === 'tabs') return tabItems;
     const commands: PaletteItem[] = [
       { id: 'new-tab', label: 'New tab', hint: 'Ctrl+T', icon: 'plus', group: 'Actions', run: () => void b.createTab() },
-      { id: 'new-window', label: 'New window', hint: 'Ctrl+Shift+N', icon: 'external', group: 'Actions', run: () => void b.newWindow() },
+      { id: 'new-window', label: 'New window', hint: 'Ctrl+N', icon: 'external', group: 'Actions', run: () => void b.newWindow() },
       { id: 'close-tab', label: 'Close tab', hint: 'Ctrl+W', icon: 'close', group: 'Actions', run: () => { if (activeId) void b.closeTab(activeId); } },
       { id: 'reopen', label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', icon: 'history', group: 'Actions', run: () => void b.reopenClosed() },
       {
@@ -70,9 +71,27 @@ export function CommandPalette(): React.ReactElement | null {
       { id: 'zoom-out', label: 'Zoom out', hint: 'Ctrl+-', icon: 'zoomOut', group: 'View', run: () => { if (activeId) void b.zoomOut(activeId); } },
       { id: 'zoom-reset', label: 'Reset zoom', hint: 'Ctrl+0', icon: 'search', group: 'View', run: () => { if (activeId) void b.resetZoom(activeId); } },
       { id: 'fullscreen', label: 'Toggle full screen', hint: 'F11', icon: 'screen', group: 'View', run: () => void b.getFullscreen().then((value) => b.setWindowFullscreen(!value)).catch(() => undefined) },
-      { id: 'settings', label: 'Open settings', hint: '', icon: 'settings', group: 'View', run: () => set({ settingsOpen: true }) },
+      { id: 'settings', label: 'Open settings', hint: '', icon: 'settings', group: 'Settings', run: () => useUIStore.getState().openSettings() },
+      ...SETTINGS_SECTIONS.map((s) => ({
+        id: `settings-${s.id}`,
+        label: `Open ${s.label} settings`,
+        hint: s.description,
+        icon: s.icon,
+        group: 'Settings',
+        run: () => useUIStore.getState().openSettings({ section: s.id }),
+      })),
       { id: 'clear', label: 'Clear session data', hint: 'Ctrl+Shift+Del', icon: 'trash', group: 'Privacy', run: () => void b.clearSession() },
-      { id: 'emergency', label: 'Emergency mode', hint: '', icon: 'alert', group: 'Privacy', run: () => void b.emergency() },
+      {
+        id: 'emergency',
+        label: 'Emergency mode',
+        hint: '',
+        icon: 'alert',
+        group: 'Privacy',
+        run: () => {
+          if (useSettingsStore.getState().settings.emergencyConfirm) useUIStore.getState().set({ emergencyConfirmOpen: true });
+          else void b.emergency();
+        },
+      },
     ];
     return [...tabItems, ...commands];
   }, [tabs, mode, activeId, active, bookmarked, b, set]);
