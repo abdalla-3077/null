@@ -1,7 +1,7 @@
 {
   "name": "null",
   "productName": "null",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Null — a privacy-focused desktop browser that forgets everything when it closes",
   "main": ".vite/build/main.js",
   "private": true,
